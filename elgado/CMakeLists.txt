@@ -7,7 +7,7 @@ SET(CMAKE_CXX_EXTENSIONS OFF)
 SET(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 
-add_executable(elgado main.cpp utils.cpp)
+add_executable(elgado main.cpp utils.cpp sdmk2.cpp)
 
 find_package(hidapi REQUIRED)
 
