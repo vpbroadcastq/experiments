@@ -23,8 +23,52 @@ int main(int argc, char* argv[]) {
     std::println("Product String: {}", sd->get_product_string());
     std::println("Serial Number String: {}", sd->get_serial_number());
 
+    std::optional<sdmk2::firmware_ver> firmware_ld = sd->get_firmware_ver_ld();
+    if (firmware_ld) {
+        std::println("Firmware version LD:  {} : {}", firmware_ld->checksum, firmware_ld->ver);
+    }
+
+    std::optional<sdmk2::firmware_ver> firmware_ap2 = sd->get_firmware_ver_ap2();
+    if (firmware_ap2) {
+        std::println("Firmware version AP2:  {} : {}", firmware_ap2->checksum, firmware_ap2->ver);
+    }
+
+    std::optional<sdmk2::firmware_ver> firmware_ap1 = sd->get_firmware_ver_ap1();
+    if (firmware_ap1) {
+        std::println("Firmware version AP1:  {} : {}", firmware_ap1->checksum, firmware_ap1->ver);
+    }
+
+    std::optional<std::string> sn = sd->get_serial_num();
+    if (sn) {
+        std::println("Serial number:  {}", *sn);
+    }
+
+    std::optional<int32_t> sleep_dur = sd->get_sleep_mode_duration();
+    if (sleep_dur) {
+        std::println("Sleep mode duration:  {}", *sleep_dur);
+    }
+
+    std::optional<sdmk2::info> device_info = sd->get_device_info();
+    if (device_info) {
+        std::println("Device info:");
+        std::println("  Rows: {}", device_info->nrows);
+        std::println("  Columns: {}", device_info->ncols);
+        std::println("  Button width: {}", device_info->button_w);
+        std::println("  Button height: {}", device_info->button_h);
+        std::println("  LCD width: {}", device_info->lcd_w);
+        std::println("  LCD height: {}", device_info->lcd_h);
+        std::println("  Image bits per pixel: {}", device_info->image_bpp);
+        std::println("  Image color scheme: {}", device_info->image_color_scheme);
+        std::println("  Button images: {}", device_info->num_button_imgs);
+        std::println("  LCD images: {}", device_info->num_lcd_imgs);
+        std::println("  Demo frames: {}", device_info->num_frames_demo);
+    }
+
+
+
 
     {
+        std::println("Waiting for data...");
         while (true) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5000));
             std::optional<sdmk2::input_report> o = sd->read();
@@ -40,30 +84,9 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Just try to read...
-    /*{
-        std::vector<unsigned char> v{};
-        while (true) {
-            v.resize(1000,0);
-            int res = hid_read(h, reinterpret_cast<unsigned char*>(v.data()), v.size());
 
-            if (res == -1) {
-                std::println("hid_read() == -1");
-            } else if (res == 0) {
-                std::println("hid_read() returned 0 bytes");
-            } else {
-                v.resize(res);
-                std::println("hid_read() returned {} bytes:", res);
-                std::string bytes{};
-                to_hex(std::back_insert_iterator(bytes), v, ' ');
-                std::println("{}",bytes);
-            }
-            v.clear();
-            std::this_thread::sleep_for(std::chrono::milliseconds(5000));
-        }
-    }
 
-    int exit_result = hid_exit();
+    /*int exit_result = hid_exit();
     if (exit_result != 0) {
         std::println("hid_exit() == {}", exit_result);
         return 1;

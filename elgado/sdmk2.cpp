@@ -20,6 +20,15 @@ struct impl {
 
     static bool input_report_is_valid(std::span<const uint8_t> s);
 
+    enum class get_feature : uint8_t {
+        firmware_ver_ld = 0x04u,
+        firmware_ver_ap2 = 0x05u,
+        serial_num = 0x06u,
+        firmware_ver_ap1 = 0x07u,
+        unit_info = 0x08u,
+        sleep_mode_duration = 0x0Au,
+    };
+
     static constexpr int max_input_report_sz {512}; // So says trhe Elgado documentation
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
@@ -159,9 +168,6 @@ std::string sdmk2::get_serial_number() {
 }
 
 std::optional<sdmk2::input_report> sdmk2::read() {
-    if (!p_) {
-        return {};
-    }
     impl* p = static_cast<impl*>(p_);
 
     std::vector<uint8_t> data {};
@@ -179,6 +185,141 @@ std::optional<sdmk2::input_report> sdmk2::read() {
     result.data = std::move(data);
     return result;
 }
+
+
+std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ld);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+
+    sdmk2::firmware_ver result {};
+    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.ver = std::string(data.data()+6,data.data()+6+8);
+    return result;
+}
+
+
+std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap2);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+
+    sdmk2::firmware_ver result {};
+    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.ver = std::string(data.data()+6,data.data()+6+8);
+    return result;
+}
+
+
+std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap1);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+
+    sdmk2::firmware_ver result {};
+    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.ver = std::string(data.data()+6,data.data()+6+8);
+    return result;
+}
+
+
+std::optional<std::string> sdmk2::get_serial_num() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::serial_num);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+    uint8_t len = data[1]; // The documentation says 0xC or 0xE
+    if (len+2 >= data.size()) {  // +2:  First byte is the feature flag, second is the length field
+        return {};
+    }
+
+    char* pdata = reinterpret_cast<char*>(data.data());
+    return std::string(pdata+2,pdata+2+len);
+}
+
+
+std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::sleep_mode_duration);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+
+    uint8_t len = data[1]; // Expect 4 since the payload is an int32?
+    if (len+2 >= data.size()) {  // +2:  First byte is the feature flag, second is the length field
+        return {};
+    }
+
+    int32_t duration = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    return duration;
+}
+
+
+std::optional<sdmk2::info> sdmk2::get_device_info() {
+    impl* p = static_cast<impl*>(p_);
+
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = static_cast<uint8_t>(impl::get_feature::unit_info);
+
+    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
+    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+        return {};
+    }
+
+    sdmk2::info result {
+        .nrows = data[1],
+        .ncols = data[2],
+        .button_w = static_cast<uint16_t>(data[3] + data[4]<<8),
+        .button_h = static_cast<uint16_t>(data[5] + data[6]<<8),
+        .lcd_w = static_cast<uint16_t>(data[7] + data[8]<<8),
+        .lcd_h = static_cast<uint16_t>(data[9] + data[10]<<8),
+        .image_bpp = data[11],
+        .image_color_scheme = data[12],
+        .num_button_imgs = data[13],
+        .num_lcd_imgs = data[14],
+        .num_frames_demo = data[15],
+    };
+
+    return result;
+}
+
+
+
+
+
 
 
 
