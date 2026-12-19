@@ -18,11 +18,47 @@ struct impl {
     hid_device* h {nullptr};
     const hid_device_info* info {nullptr};
 
+    static bool input_report_is_valid(std::span<const uint8_t> s);
+
+    static constexpr int max_input_report_sz {512}; // So says trhe Elgado documentation
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
 };
 
+bool impl::input_report_is_valid(std::span<const uint8_t> s) {
+    if (s.size() < 4) {
+        return false;
+    }
+    uint16_t payload_len = s[2] + ((s[3])<<8);  // uint16 LE
+    if (s.size()-4 < payload_len) {
+        return false;
+    }
+    
+    //input_report result {};
+    //result.report = std::span<const uint8_t>(data.data(),data.data()+payload_len+4);
+    return true;
+}
 
+//
+// sdmk2::input_report
+//
+uint8_t sdmk2::input_report::report_id() const {
+    return data[0];
+}
+
+uint8_t sdmk2::input_report::command_id() const {
+    return data[1];
+}
+
+std::span<const uint8_t> sdmk2::input_report::payload() {
+    uint16_t len = data[2] + ((data[3])<<8);
+    return std::span<const uint8_t>(data.data()+4, len);
+}
+
+
+//
+// sdmk2
+//
 std::optional<sdmk2> sdmk2::open() noexcept {
     int init_result = hid_init();
     if (init_result != 0) {
@@ -37,6 +73,9 @@ std::optional<sdmk2> sdmk2::open() noexcept {
         [[maybe_unused]] int exit_result = hid_exit();
         return {};
     }
+
+    // TODO:  This should not be here
+    [[maybe_unused]] int result_blkng = hid_set_nonblocking(h, 1);
 
     sdmk2 result{};
     result.p_ = new impl {.h=h};
@@ -53,6 +92,7 @@ sdmk2::sdmk2(sdmk2&& rhs) {
 }
 
 
+// TODO:  self-move protection
 sdmk2& sdmk2::operator=(sdmk2&& rhs) {
     if (p_) {
         impl* p = static_cast<impl*>(p_);
@@ -116,6 +156,28 @@ std::string sdmk2::get_serial_number() {
     }
 
     return wstr_to_utf8(p->info->serial_number);
+}
+
+std::optional<sdmk2::input_report> sdmk2::read() {
+    if (!p_) {
+        return {};
+    }
+    impl* p = static_cast<impl*>(p_);
+
+    std::vector<uint8_t> data {};
+    data.resize(impl::max_input_report_sz);
+    int res = hid_read(p->h, reinterpret_cast<unsigned char*>(data.data()), data.size());
+    if (res == -1 | res == 0) {
+        return {};
+    }
+    data.resize(res);
+    if (!impl::input_report_is_valid(data)) {
+        return {};
+    }
+
+    sdmk2::input_report result {};
+    result.data = std::move(data);
+    return result;
 }
 
 

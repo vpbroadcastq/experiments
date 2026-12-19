@@ -24,6 +24,22 @@ int main(int argc, char* argv[]) {
     std::println("Serial Number String: {}", sd->get_serial_number());
 
 
+    {
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5000));
+            std::optional<sdmk2::input_report> o = sd->read();
+            if (!o) {
+                continue;
+            }
+
+            std::println("Msg:  ReportId={}, CommandId={}, Payload len={}",
+                o->report_id(), o->command_id(), o->payload().size());
+            std::string payload_bytes{};
+            to_hex(std::back_insert_iterator(payload_bytes), o->payload(), ' ');
+            std::println("{}\n",payload_bytes);
+        }
+    }
+
     // Just try to read...
     /*{
         std::vector<unsigned char> v{};

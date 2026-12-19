@@ -28,6 +28,17 @@ public:
     std::string get_product_string();
     std::string get_serial_number();
 
+    // Read input report
+    // TODO:  If input reports from the mk2 are always 15 bytes, this could be an array
+    class input_report {
+        std::vector<uint8_t> data {};
+    public:
+        uint8_t report_id() const;
+        uint8_t command_id() const;
+        std::span<const uint8_t> payload();
+        friend class sdmk2;
+    };
+    std::optional<sdmk2::input_report> read();
 
 private:
     sdmk2();
