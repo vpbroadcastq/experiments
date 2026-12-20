@@ -14,6 +14,7 @@
 #include <utility>
 #include <hidapi/hidapi.h>
 
+
 struct impl {
     hid_device* h {nullptr};
     const hid_device_info* info {nullptr};
@@ -29,6 +30,15 @@ struct impl {
         sleep_mode_duration = 0x0Au,
     };
 
+    enum class set_feature : uint8_t {
+        show_logo = 0x02u,
+        fill_lcd = 0x05u,
+        fill_key = 0x06u,
+        backlight_brightness = 0x08u,
+        sleep_mode_duration = 0x0Du,
+    };
+
+    static constexpr uint8_t setter_feature_report_id {0x03};
     static constexpr int max_input_report_sz {512}; // So says trhe Elgado documentation
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
@@ -329,8 +339,85 @@ std::optional<sdmk2::info> sdmk2::get_device_info() {
 }
 
 
+bool sdmk2::show_logo() {
+    impl* p = static_cast<impl*>(p_);
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = impl::setter_feature_report_id;
+    data[1] = static_cast<uint8_t>(impl::set_feature::show_logo);
+    int result = hid_send_feature_report(p->h, data.data(), data.size());
+    
+    return result != -1;
+}
 
 
+bool sdmk2::fill_lcd(sdmk2::color c) {
+    impl* p = static_cast<impl*>(p_);
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = impl::setter_feature_report_id;
+    data[1] = static_cast<uint8_t>(impl::set_feature::fill_lcd);
+    data[2] = c.r;
+    data[3] = c.g;
+    data[4] = c.b;
+    int result = hid_send_feature_report(p->h, data.data(), data.size());
+    
+    return result != -1;
+}
+
+
+bool sdmk2::fill_key(int k, sdmk2::color c) {
+    if (k<0 || k>14) {
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = impl::setter_feature_report_id;
+    data[1] = static_cast<uint8_t>(impl::set_feature::fill_key);
+    data[2] = static_cast<uint8_t>(k);
+    data[3] = c.r;
+    data[4] = c.g;
+    data[5] = c.b;
+    int result = hid_send_feature_report(p->h, data.data(), data.size());
+    
+    return result != -1;
+}
+
+
+bool sdmk2::set_backlight_brightness(int b) {
+    if (b<0 || b>0x64) {  // 0x64==100
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = impl::setter_feature_report_id;
+    data[1] = static_cast<uint8_t>(impl::set_feature::backlight_brightness);
+    data[2] = static_cast<uint8_t>(b);
+    int result = hid_send_feature_report(p->h, data.data(), data.size());
+    
+    return result != -1;
+}
+
+
+bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
+    if (b<0) {
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    std::array<uint8_t,32> data {};
+    data.fill(0);
+    data[0] = impl::setter_feature_report_id;
+    data[1] = static_cast<uint8_t>(impl::set_feature::sleep_mode_duration);
+    data[2] = seconds & (0x00'00'00'FFu);
+    data[3] = (seconds & (0x00'00'FF'00u))>>8;
+    data[4] = (seconds & (0x00'FF'00'00u))>>16;
+    data[5] = (seconds & (0xFF'00'00'00u))>>24;
+    int result = hid_send_feature_report(p->h, data.data(), data.size());
+    
+    return result != -1;
+}
 
 
 

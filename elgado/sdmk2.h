@@ -42,7 +42,7 @@ public:
     std::optional<sdmk2::input_report> read();
 
     //
-    // Get feature reports
+    // Getter feature reports
     //
     struct firmware_ver {
         std::string ver {};
@@ -68,9 +68,21 @@ public:
         uint8_t num_frames_demo {};
     };
     std::optional<info> get_device_info();
-    //    unit_info = 0x08u,
-    //    sleep_mode_duration = 0x0Au,
     
+    //
+    // Setter feature reports
+    //
+    bool show_logo();
+    struct color {
+        uint8_t r {};
+        uint8_t g {};
+        uint8_t b {};
+    };
+    bool fill_lcd(color);
+    bool fill_key(int, color);
+    bool set_backlight_brightness(int); // [0x00,0x64]
+    bool set_sleep_mode_duration(int32_t); // Duration in seconds
+
 
 private:
     sdmk2();

@@ -4,6 +4,7 @@
 #include <vector>
 #include <thread>
 #include <chrono>
+#include <random>
 
 #include "utils.h"
 #include "sdmk2.h"
@@ -79,7 +80,43 @@ int main(int argc, char* argv[]) {
         std::println("  Demo frames: {}", device_info->num_frames_demo);
     }
 
+    /*std::println("Setting full lcd to color = red...");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    bool set_lcd = sd->fill_lcd(sdmk2::color{.r=255, .g=0, .b=0});
+    if (!set_lcd) {
+        std::println("Failed to fill_lcd()");
+    }
 
+    std::println("Setting first key to color = green...");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    bool set_key = sd->fill_key(0, sdmk2::color{.r=0, .g=255, .b=0});
+    if (!set_key) {
+        std::println("Failed to fill_lcd()");
+    }
+
+    std::println("Now resetting the screen...");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    bool show_logo = sd->show_logo();
+    if (!show_logo) {
+        std::println("Failed to show_logo()");
+    }*/
+
+    {
+        std::random_device rdev {};
+        std::mt19937 re(rdev());
+        std::uniform_int_distribution<int> rkey(0,14);
+        std::uniform_int_distribution<uint8_t> rcolor(0,255);
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+            int k = rkey(re);
+            sdmk2::color c {.r=rcolor(re), .g=rcolor(re), .b=rcolor(re)};
+            bool set_key = sd->fill_key(k,c);
+            if (!set_key) {
+                std::println("Failed to fill_lcd()");
+                break;
+            }
+        }
+    }
 
 
     {
