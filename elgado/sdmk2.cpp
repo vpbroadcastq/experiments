@@ -128,42 +128,54 @@ sdmk2::~sdmk2() {
 }
 
 
-std::string sdmk2::get_device_path() {
+std::optional<std::string> sdmk2::get_device_path() {
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
     }
 
+    if (!p->info || !p->info->path) {
+        return {};
+    }
     return p->info->path;
 }
 
 
-std::string sdmk2::get_manufacturer() {
+std::optional<std::string> sdmk2::get_manufacturer() {
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
     }
 
+    if (!p->info || !p->info->manufacturer_string) {
+        return {};
+    }
     return wstr_to_utf8(p->info->manufacturer_string);
 }
 
 
-std::string sdmk2::get_product_string() {
+std::optional<std::string> sdmk2::get_product_string() {
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
     }
 
+    if (!p->info || !p->info->product_string) {
+        return {};
+    }
     return wstr_to_utf8(p->info->product_string);
 }
 
 
-std::string sdmk2::get_serial_number() {
+std::optional<std::string> sdmk2::get_serial_number() {
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
     }
 
+    if (!p->info || !p->info->serial_number) {
+        return {};
+    }
     return wstr_to_utf8(p->info->serial_number);
 }
 
@@ -200,7 +212,7 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
     }
 
     sdmk2::firmware_ver result {};
-    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
     return result;
 }
@@ -219,7 +231,7 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
     }
 
     sdmk2::firmware_ver result {};
-    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
     return result;
 }
@@ -238,7 +250,7 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
     }
 
     sdmk2::firmware_ver result {};
-    result.checksum = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
     return result;
 }
@@ -277,12 +289,12 @@ std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
         return {};
     }
 
-    uint8_t len = data[1]; // Expect 4 since the payload is an int32?
-    if (len+2 >= data.size()) {  // +2:  First byte is the feature flag, second is the length field
+    uint8_t len = data[1]; // Expect 4 since the payload is an int32
+    if (len != 4) {
         return {};
     }
 
-    int32_t duration = data[2] + data[3]<<8 + data[4]<<16 + data[5]<<24;
+    int32_t duration = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     return duration;
 }
 
@@ -302,10 +314,10 @@ std::optional<sdmk2::info> sdmk2::get_device_info() {
     sdmk2::info result {
         .nrows = data[1],
         .ncols = data[2],
-        .button_w = static_cast<uint16_t>(data[3] + data[4]<<8),
-        .button_h = static_cast<uint16_t>(data[5] + data[6]<<8),
-        .lcd_w = static_cast<uint16_t>(data[7] + data[8]<<8),
-        .lcd_h = static_cast<uint16_t>(data[9] + data[10]<<8),
+        .button_w = static_cast<uint16_t>(data[3] + (data[4]<<8)),
+        .button_h = static_cast<uint16_t>(data[5] + (data[6]<<8)),
+        .lcd_w = static_cast<uint16_t>(data[7] + (data[8]<<8)),
+        .lcd_h = static_cast<uint16_t>(data[9] + (data[10]<<8)),
         .image_bpp = data[11],
         .image_color_scheme = data[12],
         .num_button_imgs = data[13],

@@ -23,10 +23,10 @@ public:
     sdmk2& operator=(sdmk2&&);
     ~sdmk2();
 
-    std::string get_device_path();
-    std::string get_manufacturer();
-    std::string get_product_string();
-    std::string get_serial_number();
+    std::optional<std::string> get_device_path();
+    std::optional<std::string> get_manufacturer();
+    std::optional<std::string> get_product_string();
+    std::optional<std::string> get_serial_number();
 
     // Read input report
     // TODO:  If input reports from the mk2 are always 15 bytes, this could be an array

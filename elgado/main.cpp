@@ -18,10 +18,25 @@ int main(int argc, char* argv[]) {
         std::println(":(");
     }
 
-    std::println("Device path: {}", sd->get_device_path());
-    std::println("Manufacturer String: {}", sd->get_manufacturer());
-    std::println("Product String: {}", sd->get_product_string());
-    std::println("Serial Number String: {}", sd->get_serial_number());
+    std::optional<std::string> device_path = sd->get_device_path();
+    if (device_path) {
+        std::println("Device path: {}", *device_path);
+    }
+
+    std::optional<std::string> manufacturer = sd->get_manufacturer();
+    if (manufacturer) {
+        std::println("Manufacturer String: {}", *manufacturer);
+    }
+
+    std::optional<std::string> product_string = sd->get_product_string();
+    if (product_string) {
+        std::println("Product String: {}", *product_string);
+    }
+
+    std::optional<std::string> serial_number = sd->get_serial_number();
+    if (serial_number) {
+        std::println("Serial Number String: {}", *serial_number);
+    }
 
     std::optional<sdmk2::firmware_ver> firmware_ld = sd->get_firmware_ver_ld();
     if (firmware_ld) {
