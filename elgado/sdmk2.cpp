@@ -36,8 +36,26 @@ struct impl {
         sleep_mode_duration = 0x0Du,
     };
 
+    // Input reports always have this report id and this command id
+    static constexpr int max_input_report_sz {512};
+    static constexpr uint8_t input_report_report_id {0x01};
+    static constexpr uint8_t input_report_command_id {0x00};
+
+    // All feature reports (getter & setter) have this length.  Most don't actually use all 32 bytes
+    // but you're expected to padd with 0's up to 32.  Both hid_get_feature_report and
+    // hid_Set_feature_report are expected to read this many bytes.
+    static constexpr int feature_report_max_length {32};
+
+    // There are three getter feature reports for firmware version (LD, AP1, AP2).  All these reports
+    // are expected to return with the same "data length" of 12.  This corresponds to a 4 byte
+    // "checksum" and an 8 byte version string.
+    static constexpr uint8_t getter_feature_report_firmware_ver_data_len {0x0C};
     static constexpr uint8_t setter_feature_report_id {0x03};
-    static constexpr int max_input_report_sz {512}; // So says the Elgado documentation
+
+    // The serial number returned by the getter feature report must be one of these two lengths
+    static constexpr uint8_t serial_num_len_1 {0x0C};
+    static constexpr uint8_t serial_num_len_2 {0x0E};
+
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
 };
@@ -46,15 +64,22 @@ struct impl {
 //
 // sdmk2::input_report
 //
+
+// Although create() is called only by sdmk2::read(), it is public, and so has to validate its input
 std::optional<sdmk2::input_report> sdmk2::input_report::create(std::vector<uint8_t> v) {
     if (v.size() < 4) {
         return {};
     }
     uint16_t payload_len = v[2] + ((v[3])<<8);  // uint16 LE
-    if (v.size()-4 < payload_len) {
+    if (v.size()-4 < payload_len || payload_len+4 > static_cast<int>(impl::max_input_report_sz)) {
+        return {};
+    }
+
+    if (v[0] != impl::input_report_report_id || v[1] != impl::input_report_command_id) {
         return {};
     }
     
+    v.resize(payload_len+4);
     if (v.size() <= 15) {
         return input_report(std::span<uint8_t>(v.data(), v.data()+v.size()));
     }
@@ -296,15 +321,19 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ld);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
 
+    uint8_t data_len = data[1];
+    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
+        return {};
+    }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
@@ -319,15 +348,19 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap2);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
 
+    uint8_t data_len = data[1];
+    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
+        return {};
+    }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
@@ -342,15 +375,19 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap1);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
 
+    uint8_t data_len = data[1];
+    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
+        return {};
+    }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
     result.ver = std::string(data.data()+6,data.data()+6+8);
@@ -365,15 +402,18 @@ std::optional<std::string> sdmk2::get_serial_num() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::serial_num);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
-    uint8_t len = data[1]; // The documentation says 0xC or 0xE
+    uint8_t len = data[1];
+    if (len != impl::serial_num_len_1 && len != impl::serial_num_len_2) {
+        return {};
+    }
     if (len+2 > data.size()) {  // +2:  First byte is the feature flag, second is the length field
         return {};
     }
@@ -383,6 +423,7 @@ std::optional<std::string> sdmk2::get_serial_num() {
 }
 
 
+// TODO:  Units are seconds
 std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
     if (!p_) {
         return {};
@@ -390,12 +431,12 @@ std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::sleep_mode_duration);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
 
@@ -416,12 +457,12 @@ std::optional<sdmk2::info> sdmk2::get_device_info() {
 
     impl* p = static_cast<impl*>(p_);
 
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::unit_info);
 
     int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != 32) { // -1 for error but also i expect these messages to always be 32 bytes
+    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
         return {};
     }
 
@@ -449,13 +490,13 @@ bool sdmk2::show_logo() {
     }
 
     impl* p = static_cast<impl*>(p_);
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::show_logo);
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
-    return result != -1;
+    return result == impl::feature_report_max_length;
 }
 
 
@@ -465,7 +506,7 @@ bool sdmk2::fill_lcd(sdmk2::color c) {
     }
 
     impl* p = static_cast<impl*>(p_);
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::fill_lcd);
@@ -474,7 +515,7 @@ bool sdmk2::fill_lcd(sdmk2::color c) {
     data[4] = c.b;
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
-    return result != -1;
+    return result == impl::feature_report_max_length;
 }
 
 
@@ -487,7 +528,7 @@ bool sdmk2::fill_key(int k, sdmk2::color c) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::fill_key);
@@ -497,7 +538,7 @@ bool sdmk2::fill_key(int k, sdmk2::color c) {
     data[5] = c.b;
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
-    return result != -1;
+    return result == impl::feature_report_max_length;
 }
 
 
@@ -510,14 +551,14 @@ bool sdmk2::set_backlight_brightness(int b) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::backlight_brightness);
     data[2] = static_cast<uint8_t>(b);
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
-    return result != -1;
+    return result == impl::feature_report_max_length;
 }
 
 
@@ -530,7 +571,7 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);
-    std::array<uint8_t,32> data {};
+    std::array<uint8_t,impl::feature_report_max_length> data {};
     data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::sleep_mode_duration);
@@ -540,7 +581,7 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
     data[5] = (seconds & (0xFF'00'00'00u))>>24;
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
-    return result != -1;
+    return result == impl::feature_report_max_length;
 }
 
 

@@ -42,13 +42,14 @@ public:
         input_report(std::span<uint8_t>);
         std::span<const uint8_t> get_view() const;
     public:
+        static std::optional<input_report> create(std::vector<uint8_t>);
+        
         input_report(const input_report&)=default;
         input_report& operator=(const input_report&)=default;
         input_report(input_report&&);
         input_report& operator=(input_report&&);
         ~input_report()=default;
 
-        static std::optional<input_report> create(std::vector<uint8_t>);
         uint8_t report_id() const;
         uint8_t command_id() const;
         std::span<const uint8_t> payload();

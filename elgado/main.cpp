@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
         std::println("  Demo frames: {}", device_info->num_frames_demo);
     }
 
-    /*std::println("Setting full lcd to color = red...");
+    std::println("Setting full lcd to color = red...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
     bool set_lcd = sd->fill_lcd(sdmk2::color{.r=255, .g=0, .b=0});
     if (!set_lcd) {
@@ -106,8 +106,9 @@ int main(int argc, char* argv[]) {
     bool show_logo = sd->show_logo();
     if (!show_logo) {
         std::println("Failed to show_logo()");
-    }*/
+    }
 
+    std::this_thread::sleep_for(std::chrono::seconds(2));
     {
         std::random_device rdev {};
         std::mt19937 re(rdev());
@@ -117,7 +118,7 @@ int main(int argc, char* argv[]) {
         std::println("Waiting for data...");
         int last_key {};
         while (true) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             int k = rkey(re);
             if (k == last_key) {
                 ++k;
