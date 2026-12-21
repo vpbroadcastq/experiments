@@ -19,8 +19,6 @@ struct impl {
     hid_device* h {nullptr};
     const hid_device_info* info {nullptr};
 
-    static bool input_report_is_valid(std::span<const uint8_t> s);
-
     enum class get_feature : uint8_t {
         firmware_ver_ld = 0x04u,
         firmware_ver_ap2 = 0x05u,
@@ -39,39 +37,87 @@ struct impl {
     };
 
     static constexpr uint8_t setter_feature_report_id {0x03};
-    static constexpr int max_input_report_sz {512}; // So says trhe Elgado documentation
+    static constexpr int max_input_report_sz {512}; // So says the Elgado documentation
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
 };
 
-bool impl::input_report_is_valid(std::span<const uint8_t> s) {
-    if (s.size() < 4) {
-        return false;
-    }
-    uint16_t payload_len = s[2] + ((s[3])<<8);  // uint16 LE
-    if (s.size()-4 < payload_len) {
-        return false;
-    }
-    
-    //input_report result {};
-    //result.report = std::span<const uint8_t>(data.data(),data.data()+payload_len+4);
-    return true;
-}
 
 //
 // sdmk2::input_report
 //
-uint8_t sdmk2::input_report::report_id() const {
-    return data[0];
+std::optional<sdmk2::input_report> sdmk2::input_report::create(std::vector<uint8_t> v) {
+    if (v.size() < 4) {
+        return {};
+    }
+    uint16_t payload_len = v[2] + ((v[3])<<8);  // uint16 LE
+    if (v.size()-4 < payload_len) {
+        return {};
+    }
+    
+    if (v.size() <= 15) {
+        return input_report(std::span<uint8_t>(v.data(), v.data()+v.size()));
+    }
+    return input_report(std::move(v));
 }
+
+
+sdmk2::input_report::input_report(std::vector<uint8_t>&& v) : data(std::move(v)) {
+    // No validation.  Should only be called by create()
+}
+
+
+sdmk2::input_report::input_report(std::span<uint8_t> s) {
+    // No validation.  Should only be called by create.  The span must have size()==15
+    
+    // Assert that the first alternate in the variant is the array type so that i can just std::get it
+    // without having to explictly construct the thing (the first alt in a variant is what the variant
+    // default ctor populates it with).  
+    using first_alternate = typename std::remove_reference_t<decltype(std::get<0>(data))>;
+    static_assert(std::is_same<first_alternate,array_t>::value);
+    std::array<uint8_t,15>& a = std::get<array_t>(data);
+    std::ranges::copy(s,a.begin());
+}
+
+
+sdmk2::input_report::input_report(sdmk2::input_report&& rhs) : data(std::move(rhs.data)) {
+    rhs.data = array_t{};
+    std::get<array_t>(rhs.data).fill(0);
+}
+
+
+sdmk2::input_report& sdmk2::input_report::operator=(sdmk2::input_report&& rhs) {
+    data = std::move(rhs.data);
+    rhs.data = array_t{};
+    std::get<array_t>(rhs.data).fill(0);
+    return *this;
+}
+
+
+std::span<const uint8_t> sdmk2::input_report::get_view() const {
+    if (std::holds_alternative<array_t>(data)) {
+        return std::get<array_t>(data);
+    }
+    return std::get<vector_t>(data);
+}
+
+
+uint8_t sdmk2::input_report::report_id() const {
+    std::span<const uint8_t> s = get_view();
+    return s[0];
+}
+
 
 uint8_t sdmk2::input_report::command_id() const {
-    return data[1];
+    std::span<const uint8_t> s = get_view();
+    return s[1];
 }
 
+
 std::span<const uint8_t> sdmk2::input_report::payload() {
-    uint16_t len = data[2] + ((data[3])<<8);
-    return std::span<const uint8_t>(data.data()+4, len);
+    std::span<const uint8_t> s = get_view();
+    uint16_t len = s[2] + ((s[3])<<8);
+    return std::span<const uint8_t>(s.data()+4, len);
 }
 
 
@@ -89,7 +135,6 @@ std::optional<sdmk2> sdmk2::open() noexcept {
     hid_device* h = hid_open(impl::vendor_id, impl::product_id, nullptr);
     if (!h) {
         std::println("Failed to hid_open()");
-        [[maybe_unused]] int exit_result = hid_exit();
         return {};
     }
 
@@ -195,17 +240,11 @@ std::optional<sdmk2::input_report> sdmk2::read() {
     std::vector<uint8_t> data {};
     data.resize(impl::max_input_report_sz);
     int res = hid_read(p->h, reinterpret_cast<unsigned char*>(data.data()), data.size());
-    if (res == -1 | res == 0) {
+    if (res == -1 || res == 0) {
         return {};
     }
     data.resize(res);
-    if (!impl::input_report_is_valid(data)) {
-        return {};
-    }
-
-    sdmk2::input_report result {};
-    result.data = std::move(data);
-    return result;
+    return sdmk2::input_report::create(std::move(data));
 }
 
 
@@ -402,7 +441,7 @@ bool sdmk2::set_backlight_brightness(int b) {
 
 
 bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
-    if (b<0) {
+    if (seconds<0) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 #include <string_view>
 #include <concepts>
@@ -10,7 +11,7 @@
 #include <thread>
 #include <chrono>
 #include <optional>
-
+#include <variant>
 
 
 class sdmk2 {
@@ -29,15 +30,26 @@ public:
     std::optional<std::string> get_serial_number();
 
     // Read input report
-    // TODO:  If input reports from the mk2 are always 15 bytes, this could be an array
-    // TODO:  This should encapsulate its own validation logic
     class input_report {
-        std::vector<uint8_t> data {};
+        using array_t = std::array<uint8_t,15>;
+        using vector_t = std::vector<uint8_t>;
+        std::variant<array_t,vector_t> data {};
+
+        input_report()=delete;
+        input_report(std::vector<uint8_t>&&);
+        input_report(std::span<uint8_t>);
+        std::span<const uint8_t> get_view() const;
     public:
+        input_report(const input_report&)=default;
+        input_report& operator=(const input_report&)=default;
+        input_report(input_report&&);
+        input_report& operator=(input_report&&);
+        ~input_report()=default;
+
+        static std::optional<input_report> create(std::vector<uint8_t>);
         uint8_t report_id() const;
         uint8_t command_id() const;
         std::span<const uint8_t> payload();
-        friend class sdmk2;
     };
     std::optional<sdmk2::input_report> read();
 

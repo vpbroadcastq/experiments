@@ -101,7 +101,7 @@ int main(int argc, char* argv[]) {
         std::println("Failed to show_logo()");
     }*/
 
-    {
+    /*{
         std::random_device rdev {};
         std::mt19937 re(rdev());
         std::uniform_int_distribution<int> rkey(0,14);
@@ -116,7 +116,7 @@ int main(int argc, char* argv[]) {
                 break;
             }
         }
-    }
+    }*/
 
 
     {
