@@ -108,38 +108,38 @@ int main(int argc, char* argv[]) {
         std::println("Failed to show_logo()");
     }*/
 
-    /*{
+    {
         std::random_device rdev {};
         std::mt19937 re(rdev());
         std::uniform_int_distribution<int> rkey(0,14);
         std::uniform_int_distribution<uint8_t> rcolor(0,255);
+
+        std::println("Waiting for data...");
+        int last_key {};
         while (true) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
             int k = rkey(re);
+            if (k == last_key) {
+                ++k;
+                if (k==15) { k=0; }
+            }
+            last_key=k;
             sdmk2::color c {.r=rcolor(re), .g=rcolor(re), .b=rcolor(re)};
             bool set_key = sd->fill_key(k,c);
             if (!set_key) {
                 std::println("Failed to fill_lcd()");
                 break;
             }
-        }
-    }*/
 
-
-    {
-        std::println("Waiting for data...");
-        while (true) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5000));
             std::optional<sdmk2::input_report> o = sd->read();
             if (!o) {
                 continue;
             }
 
-            std::println("Msg:  ReportId={}, CommandId={}, Payload len={}",
-                o->report_id(), o->command_id(), o->payload().size());
             std::string payload_bytes{};
             to_hex(std::back_insert_iterator(payload_bytes), o->payload(), ' ');
-            std::println("{}\n",payload_bytes);
+            std::println("Msg:  ReportId={}, CommandId={}, PayloadLen={}, Data={}",
+                o->report_id(), o->command_id(), o->payload().size(), payload_bytes);
         }
     }
 
