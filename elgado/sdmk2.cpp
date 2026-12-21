@@ -138,9 +138,6 @@ std::optional<sdmk2> sdmk2::open() noexcept {
         return {};
     }
 
-    // TODO:  This should not be here
-    [[maybe_unused]] int result_blkng = hid_set_nonblocking(h, 1);
-
     sdmk2 result{};
     result.p_ = new impl {.h=h};
     return std::move(result);
@@ -180,6 +177,20 @@ sdmk2::~sdmk2() {
 
     hid_close(p->h);
     delete p;
+}
+
+
+bool sdmk2::set_nonblocking_reads() {
+    impl* p = static_cast<impl*>(p_);
+    int result = hid_set_nonblocking(p->h, 1);
+    return result == 0;
+}
+
+
+bool sdmk2::set_blocking_reads() {
+    impl* p = static_cast<impl*>(p_);
+    int result = hid_set_nonblocking(p->h, 0);
+    return result == 0;
 }
 
 
@@ -317,7 +328,7 @@ std::optional<std::string> sdmk2::get_serial_num() {
         return {};
     }
     uint8_t len = data[1]; // The documentation says 0xC or 0xE
-    if (len+2 >= data.size()) {  // +2:  First byte is the feature flag, second is the length field
+    if (len+2 > data.size()) {  // +2:  First byte is the feature flag, second is the length field
         return {};
     }
 

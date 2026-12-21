@@ -17,6 +17,13 @@ int main(int argc, char* argv[]) {
     std::optional<sdmk2> sd = sdmk2::open();
     if (!sd) {
         std::println(":(");
+        return 1;
+    }
+
+    bool nonblocking = sd->set_nonblocking_reads();
+    if (!nonblocking) {
+        std::println("Failed to set nonblocking reads!");
+        return 1;
     }
 
     std::optional<std::string> device_path = sd->get_device_path();

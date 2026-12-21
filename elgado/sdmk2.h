@@ -24,6 +24,8 @@ public:
     sdmk2& operator=(sdmk2&&);
     ~sdmk2();
 
+    bool set_nonblocking_reads();
+    bool set_blocking_reads();
     std::optional<std::string> get_device_path();
     std::optional<std::string> get_manufacturer();
     std::optional<std::string> get_product_string();
