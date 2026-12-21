@@ -584,6 +584,50 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
     return result == impl::feature_report_max_length;
 }
 
+/*
+//
+// sdmk2::full_button_state
+//
+bool sdmk2::full_button_state::is_down(uint16_t, int) {
+    //...
+}
+bool sdmk2::full_button_state::is_up(uint16_t, int) {
+    //...
+}
+
+sdmk2::full_button_state::full_button_state(const input_report &) {
+    //...
+}
+
+int sdmk2::full_button_state::num_down() const {
+    //...
+}
+int sdmk2::full_button_state::num_up() const {
+    //...
+}
+int sdmk2::full_button_state::is_down(int) const {
+    //...
+}
+int sdmk2::full_button_state::is_up(int) const {
+    //...
+}
+
+auto sdmk2::full_button_state::down_buttons() const
+{
+    auto btn_is_down = [s = s_](int i) -> bool
+    { return full_button_state::is_down(s, i); };
+    return std::views::iota(0, 14) | std::views::filter([btn_is_down](int i)
+                                                        { return btn_is_down(i); });
+}
+
+auto sdmk2::full_button_state::up_buttons() const
+{
+    auto btn_is_up = [s = s_](int i) -> bool
+    { return full_button_state::is_up(s, i); };
+    return std::views::iota(0, 14) | std::views::filter([btn_is_up](int i)
+                                                        { return btn_is_up(i); });
+}
+*/
 
 
 

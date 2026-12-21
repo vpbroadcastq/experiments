@@ -14,6 +14,7 @@
 #include <variant>
 
 
+
 class sdmk2 {
     void* p_ {};
 
@@ -43,7 +44,7 @@ public:
         std::span<const uint8_t> get_view() const;
     public:
         static std::optional<input_report> create(std::vector<uint8_t>);
-        
+
         input_report(const input_report&)=default;
         input_report& operator=(const input_report&)=default;
         input_report(input_report&&);
@@ -55,6 +56,38 @@ public:
         std::span<const uint8_t> payload();
     };
     std::optional<sdmk2::input_report> read();
+
+
+    class full_button_state {
+        uint16_t s_ {};
+
+        static bool is_down(uint16_t, int);
+        static bool is_up(uint16_t, int);
+    public:
+        full_button_state()=default;  // No buttons pressed
+        full_button_state(const input_report&);
+
+        int num_down() const;
+        int num_up() const;
+        int is_down(int) const;
+        int is_up(int) const;
+
+        auto down_buttons() const {
+            auto btn_is_down = [s=s_](int i)->bool {return full_button_state::is_down(s,i);};
+            return std::views::iota(0,14)
+                | std::views::filter([f=btn_is_down](int i) {return f(i);});
+        }
+
+        auto up_buttons() const {
+            auto btn_is_up = [s=s_](int i)->bool {return full_button_state::is_up(s,i);};
+            return std::views::iota(0,14)
+                | std::views::filter([f=btn_is_up](int i) {return f(i);});
+        }
+    };
+
+
+
+
 
     //
     // Getter feature reports
@@ -96,15 +129,13 @@ public:
     bool fill_lcd(color);
     bool fill_key(int, color);
     bool set_backlight_brightness(int); // [0x00,0x64]
-    bool set_sleep_mode_duration(int32_t); // Duration in seconds
+    bool set_sleep_mode_duration(int32_t); // Duration in seconds (TODO:  std::chrono)
 
 
 private:
     sdmk2();
     sdmk2(const sdmk2&)=delete;
     sdmk2& operator=(const sdmk2&)=delete;
-
-    std::optional<std::array<uint8_t,32>> get_feature_report(uint8_t);
 };
 
 
