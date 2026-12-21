@@ -153,8 +153,11 @@ sdmk2::sdmk2(sdmk2&& rhs) {
 }
 
 
-// TODO:  self-move protection
 sdmk2& sdmk2::operator=(sdmk2&& rhs) {
+    if (this == &rhs) {
+        return *this;
+    }
+
     if (p_) {
         impl* p = static_cast<impl*>(p_);
         hid_close(p->h);
@@ -173,14 +176,18 @@ sdmk2::~sdmk2() {
     if (!p_) {
         return;
     }
-    impl* p = static_cast<impl*>(p_);
 
+    impl* p = static_cast<impl*>(p_);
     hid_close(p->h);
     delete p;
 }
 
 
 bool sdmk2::set_nonblocking_reads() {
+    if (!p_) {
+        return false;
+    }
+
     impl* p = static_cast<impl*>(p_);
     int result = hid_set_nonblocking(p->h, 1);
     return result == 0;
@@ -188,6 +195,10 @@ bool sdmk2::set_nonblocking_reads() {
 
 
 bool sdmk2::set_blocking_reads() {
+    if (!p_) {
+        return false;
+    }
+
     impl* p = static_cast<impl*>(p_);
     int result = hid_set_nonblocking(p->h, 0);
     return result == 0;
@@ -195,6 +206,10 @@ bool sdmk2::set_blocking_reads() {
 
 
 std::optional<std::string> sdmk2::get_device_path() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
@@ -208,6 +223,10 @@ std::optional<std::string> sdmk2::get_device_path() {
 
 
 std::optional<std::string> sdmk2::get_manufacturer() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
@@ -221,6 +240,10 @@ std::optional<std::string> sdmk2::get_manufacturer() {
 
 
 std::optional<std::string> sdmk2::get_product_string() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
@@ -234,6 +257,10 @@ std::optional<std::string> sdmk2::get_product_string() {
 
 
 std::optional<std::string> sdmk2::get_serial_number() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     if (!p->info) {
         p->info = hid_get_device_info(p->h);
@@ -246,8 +273,11 @@ std::optional<std::string> sdmk2::get_serial_number() {
 }
 
 std::optional<sdmk2::input_report> sdmk2::read() {
-    impl* p = static_cast<impl*>(p_);
+    if (!p_) {
+        return {};
+    }
 
+    impl* p = static_cast<impl*>(p_);
     std::vector<uint8_t> data {};
     data.resize(impl::max_input_report_sz);
     int res = hid_read(p->h, reinterpret_cast<unsigned char*>(data.data()), data.size());
@@ -260,6 +290,10 @@ std::optional<sdmk2::input_report> sdmk2::read() {
 
 
 std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -279,6 +313,10 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
 
 
 std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -298,6 +336,10 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
 
 
 std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -317,6 +359,10 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
 
 
 std::optional<std::string> sdmk2::get_serial_num() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -338,6 +384,10 @@ std::optional<std::string> sdmk2::get_serial_num() {
 
 
 std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -360,6 +410,10 @@ std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
 
 
 std::optional<sdmk2::info> sdmk2::get_device_info() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
 
     std::array<uint8_t,32> data {};
@@ -390,6 +444,10 @@ std::optional<sdmk2::info> sdmk2::get_device_info() {
 
 
 bool sdmk2::show_logo() {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,32> data {};
     data.fill(0);
@@ -402,6 +460,10 @@ bool sdmk2::show_logo() {
 
 
 bool sdmk2::fill_lcd(sdmk2::color c) {
+    if (!p_) {
+        return {};
+    }
+
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,32> data {};
     data.fill(0);
@@ -417,6 +479,10 @@ bool sdmk2::fill_lcd(sdmk2::color c) {
 
 
 bool sdmk2::fill_key(int k, sdmk2::color c) {
+    if (!p_) {
+        return {};
+    }
+
     if (k<0 || k>14) {
         return false;
     }
@@ -436,6 +502,10 @@ bool sdmk2::fill_key(int k, sdmk2::color c) {
 
 
 bool sdmk2::set_backlight_brightness(int b) {
+    if (!p_) {
+        return {};
+    }
+
     if (b<0 || b>0x64) {  // 0x64==100
         return false;
     }
@@ -452,6 +522,10 @@ bool sdmk2::set_backlight_brightness(int b) {
 
 
 bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
+    if (!p_) {
+        return {};
+    }
+
     if (seconds<0) {
         return false;
     }
