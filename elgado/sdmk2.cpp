@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <string_view>
 #include <concepts>
 #include <type_traits>
 #include <ranges>
@@ -156,9 +155,8 @@ std::span<const uint8_t> sdmk2::input_report::payload() const {
 //
 // sdmk2
 //
-std::optional<sdmk2> sdmk2::open(){
-    int init_result = hid_init();
-    if (init_result != 0) {
+std::optional<sdmk2> sdmk2::open() {
+    if (hid_init() != 0) {
         return {};
     }
 
@@ -166,15 +164,36 @@ std::optional<sdmk2> sdmk2::open(){
     sdmk2 result{};
     impl* p = new impl {};
     result.p_ = p;
+    p->h = hid_open(impl::vendor_id, impl::product_id, nullptr);
+    if (!p->h) {
+        return {};
+    }
+    return result;
+}
 
-    // unsigned short vendor_id, unsigned short product_id, const wchar_t *serial_number
-    hid_device* h = hid_open(impl::vendor_id, impl::product_id, nullptr);
-    if (!h) {
+
+std::optional<sdmk2> sdmk2::open(const std::string& path) {
+    if (hid_init() != 0) {
         return {};
     }
 
-    p->h = h;
-    return std::move(result);
+    // newing impl before hid_open to avoid leaking the handle if new throws
+    sdmk2 result{};
+    impl* p = new impl {};
+    result.p_ = p;
+    p->h = hid_open_path(path.c_str());
+    if (!p->h) {
+        return {};
+    }
+
+    // /dev/hidrawX paths can change; make sure.  Make sure this is actually an sdmk2
+    p->info = hid_get_device_info(p->h);
+    if (!p->info || p->info->vendor_id != impl::vendor_id
+            || p->info->product_id != impl::product_id) {
+        // result owns the handle and will hid_clode it here
+        return {};
+    }
+    return result;
 }
 
 
@@ -212,7 +231,9 @@ sdmk2::~sdmk2() {
     }
 
     impl* p = static_cast<impl*>(p_);
-    hid_close(p->h);
+    if (p->h) {
+        hid_close(p->h);
+    }
     delete p;
 }
 

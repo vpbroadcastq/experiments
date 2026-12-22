@@ -2,7 +2,6 @@
 ## Misc
 - Need to move from `std::optional` to `std::expected` since read errors look the same as "no data."  
 - Windows utf8 converter
-- `hid_open_path`
 - `hid_read_timeout`
 - Output reports
 - There is probably unnecessary allocation on reads

@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <string>
-#include <string_view>
 #include <cstdint>
 #include <span>
 #include <concepts>
@@ -22,6 +21,7 @@ class sdmk2 {
 
 public:
     static std::optional<sdmk2> open();
+    static std::optional<sdmk2> open(const std::string& path);
 
     sdmk2(sdmk2&&);
     sdmk2& operator=(sdmk2&&);
