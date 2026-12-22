@@ -11,9 +11,6 @@
 
 
 int main(int argc, char* argv[]) {
-    // Turn on nonblocking mode.  hid_read returns immediately if there is no data
-    //[[maybe_unused]] int result_blkng = hid_set_nonblocking(h, 1);
-
     std::optional<sdmk2> sd = sdmk2::open();
     if (!sd) {
         std::println(":(");
@@ -118,7 +115,7 @@ int main(int argc, char* argv[]) {
         std::println("Waiting for data...");
         int last_key {};
         while (true) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
             int k = rkey(re);
             if (k == last_key) {
                 ++k;
@@ -132,15 +129,35 @@ int main(int argc, char* argv[]) {
                 break;
             }
 
-            std::optional<sdmk2::input_report> o = sd->read();
-            if (!o) {
+            std::optional<sdmk2::input_report> report = sd->read();
+            if (!report) {
                 continue;
             }
 
             std::string payload_bytes{};
-            to_hex(std::back_insert_iterator(payload_bytes), o->payload(), ' ');
+            to_hex(std::back_insert_iterator(payload_bytes), report->payload(), ' ');
             std::println("Msg:  ReportId={}, CommandId={}, PayloadLen={}, Data={}",
-                o->report_id(), o->command_id(), o->payload().size(), payload_bytes);
+                report->report_id(), report->command_id(), report->payload().size(), payload_bytes);
+
+            std::optional<sdmk2::full_button_state> btn_state = sdmk2::full_button_state::create(*report);
+            if (!btn_state) {
+                std::println("\tCouldn't read button state!");
+                continue;
+            }
+            if (btn_state->num_down() == 0) {
+                std::println("\tAll buttons up!");
+                continue;
+            }
+            std::string btns_down_list;
+            for (int i : btn_state->down_buttons()) {
+                std::format_to(std::back_insert_iterator(btns_down_list), "{}, ",i);
+                sdmk2::color green {.r=0, .g=255, .b=0};
+                if (!sd->fill_key(i,green)) {
+                    std::println("\tFailed to fill_lcd()");
+                    break;
+                }
+            }
+            std::println("\tButtons down:  {}",btns_down_list);
         }
     }
 

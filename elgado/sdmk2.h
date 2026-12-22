@@ -2,6 +2,8 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <cstdint>
+#include <span>
 #include <concepts>
 #include <type_traits>
 #include <ranges>
@@ -19,7 +21,7 @@ class sdmk2 {
     void* p_ {};
 
 public:
-    static std::optional<sdmk2> open() noexcept;
+    static std::optional<sdmk2> open();
 
     sdmk2(sdmk2&&);
     sdmk2& operator=(sdmk2&&);
@@ -34,7 +36,7 @@ public:
 
     // Read input report
     class input_report {
-        using array_t = std::array<uint8_t,15>;
+        using array_t = std::array<uint8_t,19>;
         using vector_t = std::vector<uint8_t>;
         std::variant<array_t,vector_t> data {};
 
@@ -76,7 +78,10 @@ public:
 
     public:
         full_button_state()=default;  // No buttons pressed
-        full_button_state(const input_report&);
+
+        // All known input reports are 15 bytes of data corresponding to the state of each button, but,
+        // input_report can represent other (bigger) data.  
+        static std::optional<full_button_state> create(const input_report&);
 
         int num_down() const;
         int num_up() const;

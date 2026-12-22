@@ -1,5 +1,9 @@
 #include "sdmk2.h"
 #include "utils.h"
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <concepts>
@@ -80,7 +84,7 @@ std::optional<sdmk2::input_report> sdmk2::input_report::create(std::vector<uint8
     }
     
     v.resize(payload_len+4);
-    if (v.size() <= 15) {
+    if (v.size() <= std::tuple_size_v<array_t>) {
         return input_report(std::span<uint8_t>(v.data(), v.data()+v.size()));
     }
     return input_report(std::move(v));
@@ -93,14 +97,14 @@ sdmk2::input_report::input_report(std::vector<uint8_t>&& v) : data(std::move(v))
 
 
 sdmk2::input_report::input_report(std::span<uint8_t> s) {
-    // No validation.  Should only be called by create.  The span must have size()==15
+    // No validation.  Should only be called by create.  The span must have size()==19
     
     // Assert that the first alternate in the variant is the array type so that i can just std::get it
     // without having to explictly construct the thing (the first alt in a variant is what the variant
     // default ctor populates it with).  
     using first_alternate = typename std::remove_reference_t<decltype(std::get<0>(data))>;
     static_assert(std::is_same<first_alternate,array_t>::value);
-    std::array<uint8_t,15>& a = std::get<array_t>(data);
+    std::array<uint8_t,std::tuple_size_v<array_t>>& a = std::get<array_t>(data);
     std::ranges::copy(s,a.begin());
 }
 
@@ -112,6 +116,9 @@ sdmk2::input_report::input_report(sdmk2::input_report&& rhs) : data(std::move(rh
 
 
 sdmk2::input_report& sdmk2::input_report::operator=(sdmk2::input_report&& rhs) {
+    if (this == &rhs) {
+        return *this;
+    }
     data = std::move(rhs.data);
     rhs.data = array_t{};
     std::get<array_t>(rhs.data).fill(0);
@@ -149,22 +156,24 @@ std::span<const uint8_t> sdmk2::input_report::payload() const {
 //
 // sdmk2
 //
-std::optional<sdmk2> sdmk2::open() noexcept {
+std::optional<sdmk2> sdmk2::open(){
     int init_result = hid_init();
     if (init_result != 0) {
-        std::println("hid_init() == {}",init_result);
         return {};
     }
+
+    // newing impl before hid_open to avoid leaking the handle if new throws
+    sdmk2 result{};
+    impl* p = new impl {};
+    result.p_ = p;
 
     // unsigned short vendor_id, unsigned short product_id, const wchar_t *serial_number
     hid_device* h = hid_open(impl::vendor_id, impl::product_id, nullptr);
     if (!h) {
-        std::println("Failed to hid_open()");
         return {};
     }
 
-    sdmk2 result{};
-    result.p_ = new impl {.h=h};
+    p->h = h;
     return std::move(result);
 }
 
@@ -604,16 +613,26 @@ bool sdmk2::full_button_state::is_up(uint16_t state, int btn_num) {
     return !static_cast<bool>(state & btn);
 }
 
-sdmk2::full_button_state::full_button_state(const input_report& r) {
+std::optional<sdmk2::full_button_state> sdmk2::full_button_state::create(const input_report& r) {
     std::span<const uint8_t> payload = r.payload();
-    uint16_t state {};
+    if (r.report_id() != impl::input_report_report_id
+            || r.command_id() != impl::input_report_command_id
+            || r.payload().size() != 15) {
+        return {};
+    }
+
+    sdmk2::full_button_state bs {};
     for (const uint8_t btn : payload) {
-        state >>= 1;
-        if (btn > 0) {
-            state |= 0b0100'0000'0000'0000u;
+        bs.s_ >>= 1;
+        if (btn == 1) {
+            bs.s_ |= 0b0100'0000'0000'0000u;
+        } else if (btn != 0) {
+            // The only documented valid values are 1 (down) or 0 (up).  Treat anything else as corrupted
+            // and bail.
+            return {};
         }
     }
-    s_ = state;
+    return bs;
 }
 
 int sdmk2::full_button_state::num_down() const {
