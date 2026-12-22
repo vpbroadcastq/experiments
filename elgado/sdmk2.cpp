@@ -15,6 +15,7 @@
 #include <chrono>
 #include <optional>
 #include <utility>
+#include <limits>
 #include <hidapi/hidapi.h>
 
 
@@ -39,6 +40,17 @@ struct impl {
         sleep_mode_duration = 0x0Du,
     };
 
+    enum class output_report : uint8_t {
+        update_key_image = 0x07u,
+        update_full_screen_image = 0x08u,
+        update_background = 0x0Du,
+    };
+
+    static constexpr uint8_t output_report_id {0x02};
+    static constexpr int output_report_max_length {1024};
+    static constexpr int output_report_header_length {8};
+    bool write_image(output_report command, uint8_t index, std::span<const uint8_t> image);
+
     // Input reports always have this report id and this command id
     static constexpr int max_input_report_sz {512};
     static constexpr uint8_t input_report_report_id {0x01};
@@ -62,6 +74,53 @@ struct impl {
     static constexpr uint16_t vendor_id {0x0fd9};
     static constexpr uint16_t product_id {0x0080};
 };
+
+// TODO:  Should this be a method on impl or should it be a private method on sdmk2?
+bool impl::write_image(impl::output_report cmd, uint8_t index, std::span<const uint8_t> image) {
+    constexpr size_t chunk_capacity = output_report_max_length - output_report_header_length;
+    constexpr size_t max_number_chunk_idxs = std::numeric_limits<uint16_t>::max()+1;
+    // Chunk indices are zero-based and occupy two bytes.
+    if (image.empty() || image.size() > (max_number_chunk_idxs*chunk_capacity)) {
+        // If image.empty() the loop would be skipped but the method would return true.  Want
+        // to return false for an empty image.
+        return false;
+    }
+    
+    std::size_t curr_chunk_index {0};
+    std::array<uint8_t,output_report_max_length> data {};
+    while (!image.empty()) {
+        std::size_t curr_chunk_size = std::min(image.size(), chunk_capacity);
+        if (curr_chunk_size < chunk_capacity) {
+            data.fill(0);  // Pad with 0's up to 1024 bytes (output_report_max_length)
+        }
+
+        data[0] = output_report_id;
+        data[1] = static_cast<uint8_t>(cmd);
+        data[2] = index;
+        data[3] = (curr_chunk_size == image.size()) ? 1 : 0;  // IsLastChunk flag
+        // The "update background" report reverses the order of the chunk idx and chunk size fields
+        if (cmd == impl::output_report::update_background) {
+            data[4] = static_cast<uint8_t>(curr_chunk_index & 0xFFu);
+            data[5] = static_cast<uint8_t>(curr_chunk_index >> 8);
+            data[6] = static_cast<uint8_t>(curr_chunk_size & 0xFFu);
+            data[7] = static_cast<uint8_t>(curr_chunk_size >> 8);
+        } else {
+            data[4] = static_cast<uint8_t>(curr_chunk_size & 0xFFu);
+            data[5] = static_cast<uint8_t>(curr_chunk_size >> 8);
+            data[6] = static_cast<uint8_t>(curr_chunk_index & 0xFFu);
+            data[7] = static_cast<uint8_t>(curr_chunk_index >> 8);
+        }
+        std::ranges::copy(image.first(curr_chunk_size), data.begin()+output_report_header_length);
+
+        int result = hid_write(h, data.data(), data.size());
+        if (result != output_report_max_length) {
+            return false;
+        }
+        image = image.subspan(curr_chunk_size);
+        ++curr_chunk_index;
+    }
+    return true;
+}
 
 
 //
@@ -612,6 +671,36 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
     int result = hid_send_feature_report(p->h, data.data(), data.size());
     
     return result == impl::feature_report_max_length;
+}
+
+
+//
+// Output reports
+//
+bool sdmk2::update_full_screen_image(std::span<uint8_t> image) {
+    if (!p_) {
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    return p->write_image(impl::output_report::update_full_screen_image, 0, image);
+}
+
+
+bool sdmk2::update_key_image(int k, std::span<uint8_t> image) {
+    if (!p_ || k<0 || k>14) {
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    return p->write_image(impl::output_report::update_key_image, static_cast<uint8_t>(k), image);
+}
+
+
+bool sdmk2::update_background(int index, std::span<uint8_t> image) {
+    if (!p_ || index<0 || index>0xFF) {
+        return false;
+    }
+    impl* p = static_cast<impl*>(p_);
+    return p->write_image(impl::output_report::update_background, static_cast<uint8_t>(index), image);
 }
 
 

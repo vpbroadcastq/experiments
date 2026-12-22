@@ -141,6 +141,13 @@ public:
     bool set_backlight_brightness(int); // [0x00,0x64]
     bool set_sleep_mode_duration(int32_t); // Duration in seconds (TODO:  std::chrono)
 
+    //
+    // Output reports. Pass the complete JPEG, already rotated 180 degrees.
+    //
+    bool update_full_screen_image(std::span<uint8_t> image); // 480 x 272
+    bool update_key_image(int k, std::span<uint8_t> image); // 72 x 72
+    bool update_background(int index, std::span<uint8_t> image);
+
 
 private:
     sdmk2();

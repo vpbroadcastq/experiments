@@ -2,7 +2,6 @@
 ## Misc
 - Need to move from `std::optional` to `std::expected` since read errors look the same as "no data."  
 - `hid_read_timeout`
-- Output reports
 - There is probably unnecessary allocation on reads
 
 
