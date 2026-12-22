@@ -139,7 +139,7 @@ uint8_t sdmk2::input_report::command_id() const {
 }
 
 
-std::span<const uint8_t> sdmk2::input_report::payload() {
+std::span<const uint8_t> sdmk2::input_report::payload() const {
     std::span<const uint8_t> s = get_view();
     uint16_t len = s[2] + ((s[3])<<8);
     return std::span<const uint8_t>(s.data()+4, len);
@@ -584,50 +584,78 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
     return result == impl::feature_report_max_length;
 }
 
-/*
+
 //
 // sdmk2::full_button_state
 //
-bool sdmk2::full_button_state::is_down(uint16_t, int) {
-    //...
-}
-bool sdmk2::full_button_state::is_up(uint16_t, int) {
-    //...
+bool sdmk2::full_button_state::is_down(uint16_t state, int btn_num) {
+    if (btn_num < 0 || btn_num > 14) {
+        return false;
+    }
+    uint16_t btn = 0b0000'0000'0000'0001u << btn_num;
+    return static_cast<bool>(state & btn);
 }
 
-sdmk2::full_button_state::full_button_state(const input_report &) {
-    //...
+bool sdmk2::full_button_state::is_up(uint16_t state, int btn_num) {
+    if (btn_num < 0 || btn_num > 14) {
+        return false;
+    }
+    uint16_t btn = 0b0000'0000'0000'0001u << btn_num;
+    return !static_cast<bool>(state & btn);
+}
+
+sdmk2::full_button_state::full_button_state(const input_report& r) {
+    std::span<const uint8_t> payload = r.payload();
+    uint16_t state {};
+    for (const uint8_t btn : payload) {
+        state >>= 1;
+        if (btn > 0) {
+            state |= 0b0100'0000'0000'0000u;
+        }
+    }
+    s_ = state;
 }
 
 int sdmk2::full_button_state::num_down() const {
-    //...
+    return std::popcount(s_);
 }
+
 int sdmk2::full_button_state::num_up() const {
-    //...
-}
-int sdmk2::full_button_state::is_down(int) const {
-    //...
-}
-int sdmk2::full_button_state::is_up(int) const {
-    //...
+    return 15-num_down();
 }
 
-auto sdmk2::full_button_state::down_buttons() const
-{
-    auto btn_is_down = [s = s_](int i) -> bool
-    { return full_button_state::is_down(s, i); };
-    return std::views::iota(0, 14) | std::views::filter([btn_is_down](int i)
-                                                        { return btn_is_down(i); });
+int sdmk2::full_button_state::is_down(int btn_num) const {
+    return sdmk2::full_button_state::is_down(s_,btn_num);
 }
 
-auto sdmk2::full_button_state::up_buttons() const
-{
-    auto btn_is_up = [s = s_](int i) -> bool
-    { return full_button_state::is_up(s, i); };
-    return std::views::iota(0, 14) | std::views::filter([btn_is_up](int i)
-                                                        { return btn_is_up(i); });
+int sdmk2::full_button_state::is_up(int btn_num) const {
+    return sdmk2::full_button_state::is_up(s_,btn_num);
 }
-*/
+
+bool sdmk2::full_button_state::down_pred::operator()(int i) const {
+    return full_button_state::is_down(state, i);
+}
+
+bool sdmk2::full_button_state::up_pred::operator()(int i) const {
+    return full_button_state::is_up(state, i);
+}
+
+sdmk2::full_button_state::down_button_view sdmk2::full_button_state::down_buttons() const
+{
+    return sdmk2::full_button_state::down_button_view{std::views::iota(0, 15), sdmk2::full_button_state::down_pred{s_}};
+}
+
+sdmk2::full_button_state::up_button_view sdmk2::full_button_state::up_buttons() const
+{
+    return sdmk2::full_button_state::up_button_view{std::views::iota(0, 15), sdmk2::full_button_state::up_pred{s_}};
+}
+
+
+
+
+
+
+
 
 
 

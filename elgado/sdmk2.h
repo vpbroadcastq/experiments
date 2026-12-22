@@ -53,7 +53,7 @@ public:
 
         uint8_t report_id() const;
         uint8_t command_id() const;
-        std::span<const uint8_t> payload();
+        std::span<const uint8_t> payload() const;
     };
     std::optional<sdmk2::input_report> read();
 
@@ -63,6 +63,17 @@ public:
 
         static bool is_down(uint16_t, int);
         static bool is_up(uint16_t, int);
+
+        struct down_pred {
+            uint16_t state;
+            bool operator()(int i) const;
+        };
+
+        struct up_pred {
+            uint16_t state;
+            bool operator()(int i) const;
+        };
+
     public:
         full_button_state()=default;  // No buttons pressed
         full_button_state(const input_report&);
@@ -72,17 +83,11 @@ public:
         int is_down(int) const;
         int is_up(int) const;
 
-        auto down_buttons() const {
-            auto btn_is_down = [s=s_](int i)->bool {return full_button_state::is_down(s,i);};
-            return std::views::iota(0,14)
-                | std::views::filter([f=btn_is_down](int i) {return f(i);});
-        }
+        using down_button_view = std::ranges::filter_view<std::ranges::iota_view<int,int>,down_pred>;
+        down_button_view down_buttons() const;
 
-        auto up_buttons() const {
-            auto btn_is_up = [s=s_](int i)->bool {return full_button_state::is_up(s,i);};
-            return std::views::iota(0,14)
-                | std::views::filter([f=btn_is_up](int i) {return f(i);});
-        }
+        using up_button_view = std::ranges::filter_view<std::ranges::iota_view<int,int>,up_pred>;
+        up_button_view up_buttons() const;
     };
 
 
