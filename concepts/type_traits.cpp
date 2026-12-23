@@ -1116,11 +1116,12 @@ enum class ArgumentKind {
 // T&& is a "forwarding reference" because this is a template
 template<typename T>
 constexpr ArgumentKind classify_argument(T&& obj) {
-    if constexpr (std::is_same_v<decltype(obj), const T&>) {
+    using Underlying = std::remove_cv_t<std::remove_reference_t<T>>;
+    if constexpr (std::is_same_v<decltype(obj), const Underlying&>) {
         return ArgumentKind::ConstLvalue;
-    } else if constexpr (std::is_same_v<decltype(obj), T&>) {
+    } else if constexpr (std::is_same_v<decltype(obj), Underlying&>) {
         return ArgumentKind::MutableLvalue;
-    } else if constexpr (std::is_same_v<decltype(obj), const T>) {
+    } else if constexpr (std::is_same_v<decltype(obj), const Underlying&&>) {
         return ArgumentKind::ConstRvalue;
     }
     return ArgumentKind::MutableRvalue;
@@ -1131,8 +1132,6 @@ using enum ArgumentKind;
 
 inline int x = 42;
 inline const int y = 42;
-
-constexpr auto srgseg = classify_argument(x);
 static_assert(classify_argument(x) == MutableLvalue);
 static_assert(classify_argument(y) == ConstLvalue);
 
@@ -1168,9 +1167,116 @@ static_assert(classify_argument(std::move(b)) == MutableRvalue);
 static_assert(classify_argument(std::move(c)) == ConstRvalue);
 
 
+/*
+1)
+inline int x = 42;
+inline const int y = 42;
+inline int&& b = 42;
+inline const int&& c = 42;
+
+template<typename T>
+void inspect(T&& obj) {
+    using A = T;
+    using B = T&&;
+    using C = decltype(obj);
+    using D = decltype((obj));
+    using E = decltype(static_cast<T&&>(obj));
+}
+
+                          A               B               C               D               E
+inspect(x)                int&            int&            int&            int&            int&&
+inspect(y)                const int&      const int&      const int&      const int&      const int&&
+inspect(42)               const int       const int&&     const int&&     const int       const int&&
+inspect(b)                int             int&&           int&&           int&            int&&
+inspect(std::move(c))     const int&&     const int&&     const int&&     const int       const int&&
+
+
+2)  std::is_const_v<const int&>
+False.  You are asking if the _reference_ is const, but all references are const, and the language just considers this
+to be false by convention.  `const int&` is a reference to a constant int (or at least to an int that we are going to
+treat as being const.
+
+3)  std::is_rvalue_reference_v<decltype((b))>
+False.  Enclosing b in () changes the "mode" of decltype and causes it to return the "value category" of b.  Since b is
+an lvalue, decltype((b)) is int&
+
+4)  Which of these calls compile?
+template<typename T>
+void foo(T&& obj);
+
+foo(x);
+foo<int>(x);
+foo<int&>(x);
+foo<int&&>(x);
+foo<int>(42);
+foo<int&>(42);
+foo<const int&>(42);
+
+They all compile except for foo<int&>(42);
+*/
 
 } // namespace ex17
 
+
+
+
+namespace ex18 {
+template<typename ExpectedT, typename ExpectedParameter, typename ExpectedExpression, typename ExpectedCast, typename T>
+constexpr void inspect(T&& obj) {
+    static_assert(std::is_same_v<T, ExpectedT>);
+    static_assert(std::is_same_v<decltype(obj), ExpectedParameter>);
+    static_assert(std::is_same_v<decltype((obj)), ExpectedExpression>);
+    static_assert(std::is_same_v<decltype(static_cast<T&&>(obj)), ExpectedCast>);
+}
+
+
+int main() {
+    int x = 42;
+    const int y = 42;
+    int& a = x;
+    int&& b = 42;
+    const int&& c = 42;
+
+    //      T                Parameter        Expression     Cast
+    inspect<int&,            int&,            int&,          int&>(x);
+    inspect<const int&,      const int&,      const int&,    const int&>(y);
+    inspect<int,             int&&,           int&,          int&&>(42);
+    inspect<int&,            int&,            int&,          int&>(a);
+    inspect<int&,            int&,            int&,          int&>(b);
+    inspect<const int&,      const int&,      const int&,    const int&>(c);
+
+    inspect<int,             int&&,           int&,          int&&>(std::move(x));
+    inspect<const int,       const int&&,     const int&,    const int&&>(std::move(y));
+    inspect<int,             int&&,           int&,          int&&>(std::move(a));
+    inspect<int,             int&&,           int&,          int&&>(std::move(b));
+    inspect<const int,       const int&&,     const int&,    const int&&>(std::move(c));
+
+    return 0;
+}
+
+
+/*
+1. Does an integer literal such as 42 have type int or const int? How could you verify this using static_assert?
+   - int; static_assert(std::is_same_v<decltype(42),int>);
+2. Are there any circumstances among the eleven calls above where the ExpectedParameter and ExpectedCast template
+   arguments differ?
+   - No.
+3. Are there any circumstances among these calls where ExpectedExpression is an rvalue reference?
+   - No.
+4. Consider the following two casts:
+   static_cast<T&&>(obj)
+   static_cast<std::remove_reference_t<T>&&>(obj)
+   For which of the eleven calls would these produce expressions of different value categories?
+   - Any time T is deduced as a &-type (x,y,a,b,c)
+5. What standard library utility corresponds to each of the two casts in question 4?
+   - static_cast<std::remove_reference_t<T>&&>(obj) => std::move()
+   - static_cast<T&&>(obj) => ???
+*/
+
+
+
+
+} // namespace ex18
 
 
 
