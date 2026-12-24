@@ -1274,9 +1274,422 @@ int main() {
 */
 
 
-
-
 } // namespace ex18
+
+
+
+namespace ex19 {
+template<typename T>
+constexpr void foo(T&& obj) {}
+
+int x = 42;
+const int y = 42;
+int& a = x;
+int&& b = 42;
+const int&& c = 42;
+
+// For each of the following calls, determine:
+// 1. Whether it compiles.
+//    - This equestion is equivalent to "can the parameter type be implictly cast to the type specified by the
+//      supplied template argument
+// 2. The resulting function parameter type after substitution and reference collapsing, even if the
+//    call doesn't compile.
+//    - Only the reference collapsing rules are relevant here.  The forwarding reference deduction rules are irrelevant
+//      beause we are "forcibly" supplying the "value" for T
+
+// foo<int>(x);  // yes, int&&
+// foo<int&>(x);  // yes, int&
+// foo<int&&>(x);  // yes, int&&
+// foo<const int>(x);  // yes, const int&&
+// foo<const int&>(x);  // yes, const int&
+// foo<const int&&>(x);  // yes, const int&&
+
+// foo<int>(y);  // yes, int&&
+// foo<int&>(y);  // no, int&
+// foo<int&&>(y);  // no, int&&
+// foo<const int>(y);  // yes const int&&
+// foo<const int&>(y);  // yes, const int&
+// foo<const int&&>(y);  // yes, const int&&
+
+// foo<int>(42);  // yes, int&&
+// foo<int&>(42);  // no, int&
+// foo<int&&>(42);  // no, int&&
+// foo<const int>(42);  // yes, const int&&
+// foo<const int&>(42);  // yes, const int&
+// foo<const int&&>(42);  // yes, const int &&
+
+// foo<int>(b);  // yes, int&&
+// foo<int&>(b);  // yes, int&
+// foo<int&&>(b);  // yes, int&&
+// foo<int>(std::move(b)); // yes, int&&
+// foo<int&>(std::move(b));  // yes, int&
+// foo<int&&>(std::move(b));  // yes, int&&
+
+// foo<const int&>(std::move(c));  // yes, const int&&
+// foo<const int&&>(std::move(c));  // yes, const int&&
+
+
+/*
+Bonus questions
+1. Is there any difference between the resulting function parameter types of foo<int> and foo<int&&>?
+   - No
+2. Are foo<int> and foo<int&&> distinct function template specializations? How could you experimentally
+   verify your answer?
+   - No.  You can't have, for example, both
+   constexpr int g(int i) { return i+1; }
+   constexpr int g(int&& i) { return i+2; }
+   This is similar to how you can't have both a const& and a by-value overload of a function.
+3. Can explicitly specifying a template argument cause a function call to compile that would otherwise fail
+   template argument deduction? Can you construct an example?
+   - Probably.  No i can't
+4. Consider these declarations:
+   template<typename T>
+   void f(T&&);
+   
+   template<typename T>
+   void g(const T&&);
+   
+   Given our original x and y, which of these calls compile?
+   f(x);
+   f(y);
+   f(42);
+   
+   g(x);
+   g(y);
+   g(42);
+   - They all compile
+*/
+
+
+}  // namespace ex19
+
+
+
+namespace ex20 {
+constexpr void f1(int) {}
+constexpr void f2(const int) {}
+constexpr void f3(int&) {}
+constexpr void f4(const int&) {}
+constexpr void f5(int&&) {}
+constexpr void f6(const int&&) {}
+
+int x = 42;
+const int y = 42;
+int& a = x;
+int&& b = 42;
+const int&& c = 42;
+
+int whatever () {
+    f1(x);  // yes
+    f2(x);  // yes
+    f3(x);  // yes
+    f4(x);  // yes
+    // f5(x);  // no; predicted yes
+    // f6(x);  // no; predicted yes
+
+    f1(y);  // yes
+    f2(y);  // yes
+    // f3(y);  // no
+    f4(y);  // yes
+    // f5(y);  // no
+    // f6(y);  // no
+
+    f1(42);  // yes
+    f2(42);  // yes
+    // f3(42);  // no - can't bind an rvalue to a non-const ref?
+    f4(42);  // yes
+    f5(42);  // yes; guessed no
+    f6(42);  // yes
+
+    f1(b);  // yes
+    f2(b);  // yes
+    f3(b);  // yes
+    f4(b);  // yes
+    // f5(b);  // no; guessed yes
+    // f6(b);  // no; guessed yes 
+
+    f1(std::move(b));  // yes
+    f2(std::move(b));  // yes
+    // f3(std::move(b));  // no; guessed yes
+    f4(std::move(b));  // yes
+    f5(std::move(b));  // yes
+    f6(std::move(b));  // yes
+
+    f1(std::move(c));  // yes
+    f2(std::move(c));  // yes
+    // f3(std::move(c));  // no
+    f4(std::move(c));  // yes; guessed no
+    // f5(std::move(c));  // no
+    f6(std::move(c));  // yes
+
+    return 0;
+}
+
+/*
+1. Which of the following declarations can coexist in the same translation unit without producing a
+   redefinition error? Consider each pair independently.
+   // Pair A
+   void foo(int) {}
+   void foo(const int) {}
+   - No
+
+   // Pair B
+   void foo(int) {}
+   void foo(int&) {}
+   - Yes
+
+   // Pair C
+   void foo(int) {}
+   void foo(int&&) {}
+   - No
+
+   // Pair D
+   void foo(int) {}
+   void foo(const int&) {}
+   - No
+
+   // Pair E
+   void foo(int&) {}
+   void foo(int&&) {}
+   - Yes
+
+2. For each of the valid pairs above, determine which of the following calls compile and which overload is selected.
+   foo(x);  Pair B:  ???;  Pair E:  foo(int&)
+   foo(y);  Pair B:  foo(int);  Pair E:  Neither
+   foo(42);  Pair B:  ???;  Pair E:  foo(int&&)
+   foo(std::move(x));  Pair B:  foo(int);  Pair E:  foo(int&&)
+
+3. Are these two function pointer types identical?
+   using A = void(*)(int);
+   using B = void(*)(const int);
+   - Yes
+
+4. Returning briefly to Exercise 19, predict the outcome of these two assertions, then compile them.
+   template<typename T>
+   constexpr void foo(T&& obj) {}
+
+   static_assert(std::is_same_v<decltype(&foo<int>),decltype(&foo<int&&>)>);
+   static_assert(&foo<int> != &foo<int&&>);
+
+   If both assertions succeed, how do you reconcile those results?
+   - Both asseetions succeed.
+   - They are the same type but they don't have the same address, which is to say, they can have different implementations.
+     It is probably a form of UB if you manage to instantiate both and link them into the same executable.
+*/
+
+} // namespace ex20
+
+
+
+namespace ex21 {
+int x = 42;
+constexpr int y = 42;
+
+// returns 1 || returns 2 || ambiguous || no matching fn
+
+namespace A {
+    constexpr int foo(int)  { return 1; }
+    constexpr int foo(int&) { return 2; }
+}
+
+void a() {
+    // A::foo(x);  // ambiguous;  'x' is a non-const lvalue
+    // A::foo(y);  // 1;  'y' is a const lvalue
+    // A::foo(42);  // 1;  '42' is a const rvalue (and also a prvalue)
+    // A::foo(std::move(x));  // 1;  std::move(x) is a non-const rvalue
+}
+
+namespace B {
+    constexpr int foo(int)   { return 1; }
+    constexpr int foo(int&&) { return 2; }
+}
+void b() {
+    // B::foo(x);  // 1;  'x' is a non-const lvalue
+    // B::foo(y);  // 1;  'y' is a const lvalue
+    // B::foo(42);  // 2;  '42' is a const rvalue (and also a prvalue)
+    // B::foo(std::move(x));  // 2; std::move(x) is a non-const rvalue
+}
+
+
+namespace C {
+    constexpr int foo(int)        { return 1; }
+    constexpr int foo(const int&) { return 2; }
+}
+void c() {
+    // C::foo(x);  // ambiguous; x is a non-const lvalue
+    // C::foo(y);  // ambiguous; y is a const lvalue
+    // C::foo(42);  // 1;  '42' is a const rvalue (ans also a prvalue)
+    // C::foo(std::move(x));  // 1; 'std::move(x)' is a non-const rvalue
+}
+
+
+/*
+Bonus questions
+1. Can two functions legally coexist in an overload set even if every possible call with an int argument is ambiguous?
+   - ???
+2. Does this program compile, and does it exhibit undefined behavior?
+   template<typename T>
+   constexpr int identify(T&&) {
+       return std::is_reference_v<T> ? 1 : 2;
+   }
+
+   static_assert(identify<int>(42) == 2);
+   static_assert(identify<int&&>(42) == 1);
+
+   - For identify<int>(42), T~int, decltype(parameter)~int&&, so the signature of the function produced is
+     constexpr int identify(int&&);
+     For identify<int&&>(42), T~int&&, decltype(parameter)~int, so the signature of the function produced is
+     constexpr int identify(int);
+     Since 42 is a const rvalue, and a const rvalue will not bind to a non-const && overload, there is no problem
+     here
+*/
+
+
+}  // namespace ex21
+
+
+
+
+namespace ex22 {
+
+//
+// Expt A
+//
+static_assert(std::is_same_v<decltype(42), int>);
+// Yes.  But how can 42 be both a const rvalue (and a prvalue) and also an int?  int is not an rvalue, nor is it const
+//static_assert(std::is_same_v<decltype(42), const int>);
+// No, because 42 is a const rvalue, but also sometimes a non-const int.  And here it's behaving as a non-const int for
+// whatever reason
+
+static_assert(std::is_same_v<decltype((42)), int>);
+// No, for the same reason as above.  An extra pair of () inside decltype gets rid of &&, but there is apparently no &&
+// here (even though 45 is a const rvalue and a prvalue)
+
+//static_assert(std::is_same_v<decltype((42)), const int>);
+// ???
+
+/*
+constexpr int accept(int&& x) {
+    return x;
+}
+
+static_assert(accept(42) == 42);
+*/
+// This will not compile, because 45 is a const r-value (and a prvalue), but int&& is a non-const rvalue
+
+
+//
+// Expt B
+//
+int x = 42;
+constexpr int y = 42;
+namespace B {
+    constexpr int foo(int)   { return 1; }
+    constexpr int foo(int&&) { return 2; }
+}
+void b() {
+    //B::foo(42);
+    // Does not compile, however, since 42 is an rvalue (and a prvalue) you would think it would bind preferentially
+    // to the && overload
+    //B::foo(std::move(x));
+    // Does not compile, however, since std::move(x) is a non-const rvalue you would think it would bind preferentially
+    // to the && overload
+}
+
+
+namespace C {
+    constexpr int foo(int)        { return 1; }
+    constexpr int foo(const int&) { return 2; }
+}
+void c() {
+    //C::foo(42);
+    // Does not compile
+    //C::foo(std::move(x));
+    // Does not compile
+}
+
+constexpr auto b1 = static_cast<int(*)(int)>(&B::foo);
+constexpr auto b2 = static_cast<int(*)(int&&)>(&B::foo);
+
+constexpr auto c1 = static_cast<int(*)(int)>(&C::foo);
+constexpr auto c2 = static_cast<int(*)(const int&)>(&C::foo);
+
+static_assert(b1(42) == 1);
+static_assert(b2(42) == 2);
+
+static_assert(c1(42) == 1);
+static_assert(c2(42) == 2);
+// Well here you're forcing a particular overload so there is never any ambiguity.  The only issue is whether or not any
+// implicit conversion of the argument is going to succeed.
+
+
+//
+// Expt C
+//
+template<typename T>
+constexpr int identify(T&& obj) {
+    return std::is_reference_v<T> ? 1 : 2;
+}
+
+using F1 = int(*)(int&&);
+using F2 = int(*)(int&&);
+
+static_assert(std::is_same_v<decltype(&identify<int>), F1>);
+static_assert(std::is_same_v<decltype(&identify<int&&>), F2>);
+
+static_assert(identify<int>(42) == 2);
+static_assert(identify<int&&>(42) == 1);
+
+
+/*
+1. Can two distinct functions have identical function pointer types?
+   -Of course:  `void f()' and `void g()`
+2. Is binding an int prvalue to an int&& ranked higher than passing it by value to an int parameter during
+   overload resolution?
+   - Who knows?
+*/
+
+
+} // namespace ex22
+
+
+namespace constProp {
+template<typename T>
+void f(const T& t) {
+    static_assert(!std::is_const_v<T>);
+    static_assert(!std::is_const_v<decltype(t)>);
+    // Because decltype(t) is a const int& => "reference to a constant int", but the reference itself is not const
+    // (there is no such thing)
+}
+
+template<typename T>
+void g(const T& t) {
+    //static_assert(std::is_const_v<T>);  // makes no sense
+    static_assert(!std::is_const_v<decltype(t)>);
+    // For g(y), decltype(t) is const int&.  Any const Blah& is simply not a constant type as far as is_const is
+    // concerned.
+}
+
+template<typename T>
+void h(const T& t) {
+    static_assert(!std::is_const_v<T>);
+    static_assert(!std::is_const_v<decltype(t)>);
+}
+
+int x = 1;
+const int y = 2;
+int& z = x;
+
+int whatever() {
+    f(x);
+    g(y);
+    h(z);
+    return 0;
+}
+
+}  // namespace constProp
+
+
 
 
 
