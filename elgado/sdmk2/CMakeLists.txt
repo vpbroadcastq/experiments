@@ -18,7 +18,6 @@ find_package(hidapi REQUIRED)
 
 target_link_libraries(sdmk2 PRIVATE hidapi::hidapi)
 
-
 target_include_directories(sdmk2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 

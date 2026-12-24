@@ -11,8 +11,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # The library
 add_subdirectory(sdmk2)
 
+# Unit tests
+add_subdirectory(tests)
+
 # The demo exe
 add_subdirectory(demo)
 
+
+include(CTest)
+enable_testing()
 
 
