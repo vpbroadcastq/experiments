@@ -677,7 +677,7 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
 //
 // Output reports
 //
-bool sdmk2::update_full_screen_image(std::span<uint8_t> image) {
+bool sdmk2::set_full_screen_image(std::span<uint8_t> image) {
     if (!p_) {
         return false;
     }
@@ -686,7 +686,7 @@ bool sdmk2::update_full_screen_image(std::span<uint8_t> image) {
 }
 
 
-bool sdmk2::update_key_image(int k, std::span<uint8_t> image) {
+bool sdmk2::set_key_image(int k, std::span<uint8_t> image) {
     if (!p_ || k<0 || k>14) {
         return false;
     }
@@ -695,7 +695,7 @@ bool sdmk2::update_key_image(int k, std::span<uint8_t> image) {
 }
 
 
-bool sdmk2::update_background(int index, std::span<uint8_t> image) {
+bool sdmk2::set_background(int index, std::span<uint8_t> image) {
     if (!p_ || index<0 || index>0xFF) {
         return false;
     }

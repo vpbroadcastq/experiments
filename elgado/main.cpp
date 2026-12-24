@@ -93,13 +93,23 @@ int main(int argc, char* argv[]) {
 
     std::println("Setting first key to color = green...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    bool set_key = sd->fill_key(0, sdmk2::color{.r=0, .g=255, .b=0});
-    if (!set_key) {
-        std::println("Failed to fill_lcd()");
+    bool set_key_color = sd->fill_key(0, sdmk2::color{.r=0, .g=255, .b=0});
+    if (!set_key_color) {
+        std::println("Failed to fill_key()");
+    }
+
+    std::println("Setting first key image...");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    std::optional<std::vector<uint8_t>> imgdata = read_file("/home/ben/personal/dev/experiments/elgado/resources/sweden.jpg");
+    if (imgdata || imgdata->size()<100) {
+        bool set_key_img = sd->set_key_image(0,*imgdata);
+        if (!set_key_img) {
+            std::println("Failed to update_key_image()");
+        }
     }
 
     std::println("Now resetting the screen...");
-    std::this_thread::sleep_for(std::chrono::seconds(2));
+    std::this_thread::sleep_for(std::chrono::seconds(3));
     bool show_logo = sd->show_logo();
     if (!show_logo) {
         std::println("Failed to show_logo()");

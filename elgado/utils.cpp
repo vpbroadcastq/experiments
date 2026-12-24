@@ -2,6 +2,10 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <vector>
+#include <filesystem>
+#include <cstdio>
+#include <optional>
 
 
 std::string wstr_to_utf8(std::wstring_view wstr) {
@@ -76,7 +80,34 @@ std::string wstr_to_utf8(std::wstring_view wstr) {
 }
 
 
+std::optional<std::vector<uint8_t>> read_file(std::filesystem::path f) {
+    std::error_code ec_exists {};
+    std::error_code ec_isreg {};
+    if (!std::filesystem::exists(f,ec_exists) || ! std::filesystem::is_regular_file(f,ec_isreg)) {
+        return {};
+    }
+    if (ec_exists || ec_isreg) {
+        return {};
+    }
 
+    std::FILE* fp = std::fopen(f.native().data(), "rb");
+    if (!fp) {
+        return {};
+    }
+
+    uintmax_t nbytes = std::filesystem::file_size(f);
+
+    std::vector<uint8_t> dest;
+    dest.resize(nbytes);
+    size_t nbytes_read = std::fread(dest.data(),sizeof(uint8_t),nbytes,fp);
+    std::fclose(fp);
+
+    if (nbytes_read != nbytes) {
+        return {};
+    }
+
+    return std::move(dest);
+}
 
 
 

@@ -4,6 +4,9 @@
 #include <concepts>
 #include <type_traits>
 #include <ranges>
+#include <vector>
+#include <optional>
+#include <filesystem>
 
 std::string wstr_to_utf8(std::wstring_view wstr);
 
@@ -48,6 +51,6 @@ OIt to_hex(OIt out, R r, char sep) {
 
 
 
-
+std::optional<std::vector<uint8_t>> read_file(std::filesystem::path f);
 
 

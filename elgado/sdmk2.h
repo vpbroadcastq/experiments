@@ -144,9 +144,9 @@ public:
     //
     // Output reports. Pass the complete JPEG, already rotated 180 degrees.
     //
-    bool update_full_screen_image(std::span<uint8_t> image); // 480 x 272
-    bool update_key_image(int k, std::span<uint8_t> image); // 72 x 72
-    bool update_background(int index, std::span<uint8_t> image);
+    bool set_full_screen_image(std::span<uint8_t> image); // 480 x 272
+    bool set_key_image(int k, std::span<uint8_t> image); // 72 x 72
+    bool set_background(int index, std::span<uint8_t> image);
 
 
 private:
