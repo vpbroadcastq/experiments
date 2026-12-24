@@ -243,6 +243,33 @@ std::span<const uint8_t> sdmk2::button_jpeg::data() const {
 }
 
 
+//
+// full_screen_jpeg
+//
+sdmk2::full_screen_jpeg::full_screen_jpeg(std::vector<uint8_t>&& data) : data_(std::move(data)) {}
+
+
+std::optional<sdmk2::full_screen_jpeg> sdmk2::full_screen_jpeg::create(const std::filesystem::path& path) {
+    std::optional<std::vector<uint8_t>> bytes = read_file(path);
+    if (!bytes) {
+        return {};
+    }
+    return create(std::move(*bytes));
+}
+
+
+std::optional<sdmk2::full_screen_jpeg> sdmk2::full_screen_jpeg::create(std::vector<uint8_t> data) {
+    is_jpeg_result result = is_valid_jpeg(data);
+    if (!result.is_valid || result.dimensions.width != 480 || result.dimensions.height != 272) {
+        return {};
+    }
+    return full_screen_jpeg(std::move(data));
+}
+
+
+std::span<const uint8_t> sdmk2::full_screen_jpeg::data() const {
+    return data_;
+}
 
 
 //
@@ -711,12 +738,12 @@ bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
 //
 // Output reports
 //
-bool sdmk2::set_full_screen_image(std::span<uint8_t> image) {
+bool sdmk2::set_full_screen_image(const full_screen_jpeg& image) {
     if (!p_) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);
-    return p->write_image(impl::output_report::update_full_screen_image, 0, image);
+    return p->write_image(impl::output_report::update_full_screen_image, 0, image.data());
 }
 
 

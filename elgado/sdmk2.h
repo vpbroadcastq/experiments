@@ -157,7 +157,19 @@ public:
         std::span<const uint8_t> data() const;
     };
 
-    bool set_full_screen_image(std::span<uint8_t> image); // 480 x 272
+    class full_screen_jpeg {
+        std::vector<uint8_t> data_;
+        explicit full_screen_jpeg(std::vector<uint8_t>&& data);
+    public:
+        static std::optional<full_screen_jpeg> create(const std::filesystem::path& path);
+        static std::optional<full_screen_jpeg> create(std::vector<uint8_t> data);
+
+        full_screen_jpeg(const full_screen_jpeg&)=default;
+        full_screen_jpeg& operator=(const full_screen_jpeg&)=default;
+        std::span<const uint8_t> data() const;
+    };
+
+    bool set_full_screen_image(const full_screen_jpeg& image); // 480 x 272
     bool set_key_image(int k, const button_jpeg& image); // 72 x 72
     bool set_background(int index, std::span<uint8_t> image);
 
