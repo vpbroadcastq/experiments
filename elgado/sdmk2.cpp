@@ -211,6 +211,40 @@ std::span<const uint8_t> sdmk2::input_report::payload() const {
 }
 
 
+
+//
+// button_jpeg
+//
+sdmk2::button_jpeg::button_jpeg(std::vector<uint8_t>&& data) : data_(std::move(data)) {
+    //...
+}
+
+
+std::optional<sdmk2::button_jpeg> sdmk2::button_jpeg::create(const std::filesystem::path& path) {
+    std::optional<std::vector<uint8_t>> bytes = read_file(path);
+    if (!bytes) {
+        return {};
+    }
+    return create(std::move(*bytes));
+}
+
+
+std::optional<sdmk2::button_jpeg> sdmk2::button_jpeg::create(std::vector<uint8_t> data) {
+    is_jpeg_result result = is_valid_jpeg(data);
+    if (!result.is_valid || result.dimensions.width != 72 || result.dimensions.height != 72) {
+        return {};
+    }
+    return button_jpeg(std::move(data));
+}
+
+
+std::span<const uint8_t> sdmk2::button_jpeg::data() const {
+    return data_;
+}
+
+
+
+
 //
 // sdmk2
 //
@@ -686,12 +720,12 @@ bool sdmk2::set_full_screen_image(std::span<uint8_t> image) {
 }
 
 
-bool sdmk2::set_key_image(int k, std::span<uint8_t> image) {
+bool sdmk2::set_key_image(int k, const button_jpeg& image) {
     if (!p_ || k<0 || k>14) {
         return false;
     }
     impl* p = static_cast<impl*>(p_);
-    return p->write_image(impl::output_report::update_key_image, static_cast<uint8_t>(k), image);
+    return p->write_image(impl::output_report::update_key_image, static_cast<uint8_t>(k), image.data());
 }
 
 

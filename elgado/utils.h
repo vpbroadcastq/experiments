@@ -1,4 +1,7 @@
 #pragma once
+#include <array>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <concepts>
@@ -51,6 +54,19 @@ OIt to_hex(OIt out, R r, char sep) {
 
 
 
-std::optional<std::vector<uint8_t>> read_file(std::filesystem::path f);
+std::optional<std::vector<uint8_t>> read_file(const std::filesystem::path& f);
+
+struct jpeg_dimensions {
+    uint16_t width {};
+    uint16_t height {};
+};
+
+struct is_jpeg_result {
+    bool is_valid {};
+    jpeg_dimensions dimensions {};
+};
+
+
+is_jpeg_result is_valid_jpeg(std::span<const uint8_t> image);
 
 

@@ -100,12 +100,11 @@ int main(int argc, char* argv[]) {
 
     std::println("Setting first key image...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    std::optional<std::vector<uint8_t>> imgdata = read_file("/home/ben/personal/dev/experiments/elgado/resources/sweden.jpg");
-    if (imgdata || imgdata->size()<100) {
-        bool set_key_img = sd->set_key_image(0,*imgdata);
-        if (!set_key_img) {
-            std::println("Failed to update_key_image()");
-        }
+    std::optional<sdmk2::button_jpeg> image = sdmk2::button_jpeg::create("/home/ben/personal/dev/experiments/elgado/resources/sweden.jpg");
+    if (!image) {
+        std::println("Couldn't load a valid 72x72 JPEG");
+    } else if (!sd->set_key_image(0,*image)) {
+        std::println("Failed to set_key_image()");
     }
 
     std::println("Now resetting the screen...");
