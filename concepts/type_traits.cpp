@@ -1690,6 +1690,420 @@ int whatever() {
 }  // namespace constProp
 
 
+namespace dec24 {
+int x = 1;
+const int y = 2;
+static_assert(std::is_same_v<decltype((x)), int&>);
+
+int f() {
+    x=2;
+    (x) = 3;
+    return 0;
+}
+
+int a = 1;
+int& ra = a;
+static_assert(std::is_same_v<decltype(ra), int&>);
+static_assert(std::is_same_v<decltype((ra)), int&>);
+
+int&& rrint = 7;
+static_assert(std::is_same_v<decltype(rrint), int&&>);
+static_assert(std::is_same_v<decltype((rrint)), int&>);
+
+} // namespace dec24
+
+
+
+
+namespace ex23 {
+int x = 42;
+int&& y = 42;
+
+int& f();
+int&& g();
+int h();
+/*
+
+Expression               Expression type               Value category               decltype result
+x                        int                           lvalue                       int
+y                        int                           lvalue                       int&&
+(y)                      int                           lvalue                       int& <- For some reason
+std::move(y)             int                           xvalue                       int&&
+f()                      int                           lvalue                       int&
+g()                      int                           xvalue                       int&&
+h()                      int                           prvalue                      int
+x + 1                    int                           prvalue                      int
+*/
+
+
+/*
+1)  Given these two overloads:
+    void foo(int&);
+    void foo(int&&);
+    Which overload is selected by each of the following?
+    // foo(y); => foo(int&);
+    // foo(f()); => foo(int&);
+    // foo(g()); => foo(int&&);
+    // foo(h()); => foo(int&&);
+*/
+
+
+}  // namespace ex23
+
+
+
+namespace ex24 {
+// Implement can_execute, which determines whether an object supports calling .execute() with the value category
+// and const qualification supplied by the caller.
+// The function must return a bool without actually executing anything.
+
+// We have to use a forwarding reference (T&&) to preserve the value category
+template<typename T>
+constexpr auto can_execute(T&& t) -> decltype((std::declval<decltype(t)>().execute(),true)) {
+    return true;
+}
+
+constexpr bool can_execute(...) {
+    return false;
+}
+
+
+
+struct A {
+    void execute()&;
+};
+
+struct B {
+    void execute()&&;
+};
+
+struct C {
+    int execute() const;
+};
+
+struct D {};
+
+inline A a;
+inline B b;
+inline const C c;
+
+
+static_assert(can_execute(a));
+// a:  Expression type = A, value cat = lvalue
+// Because the value category of the expression a is 'lvalue', T is deduced, by the forwarding reference rules, to
+// A&, and decltype(t) is A& because of reference collapsing.
+static_assert(!can_execute(A{}));
+// A{}:  Expression type = A, value cat = prvalue
+// Because the value category of the expression A{} is prvalue (an rvalue), the forwarding reference deduction rules
+// cause T to be deduced as a non-reference type.  T=A, specifically, and therefore decltype(t)==A&&
+// A&&, has no .execute(), however, decltype(t.execute()) will NOT fail to compile because t although decltype(t) is 
+// A&&, t itself, a named variable, is  an lvalue expression (named variables are always lvalue expressions).  We need
+// to use declval to "synthesize" an A&& on which to attempt to call .execute().
+
+
+static_assert(!can_execute(b));
+// b:  Extression type = B, value cat = lvalue
+// By the forwarding reference rules, T is deduced to B&.  By the rules for reference collapsing, decltype(t) is B&.
+static_assert(can_execute(B{}));
+// B{}:  Expression type = B, value cat = prvalue
+// T is deduced to B by the forwarding reference rules, and decltype(t) = B&&.  You can't test t.execute() directly
+// though, because t, a named variable, is an lvalue expression and t.esecute() would be a probe of B&.  Hence we use
+// declval to synthesize a nameless B&&.
+static_assert(can_execute(std::move(b)));
+// std::move(b):  Expression type = B, value cat = xvalue
+// Same argument as above
+
+
+static_assert(can_execute(c));
+// c:  Expression type = const C, value cat = lvalue
+// Because the txpression being passed in is an lvalue, T is a const C& by the forwarding reference rules, and decltype(t)
+// is a const C& by reference collapsing.  It should be fine to call .execute() on a const C&.  
+// std::declval<decltype(t)>() yields a const C&.
+static_assert(can_execute(C{}));
+// C{}:  Expression type = C, value cat = prvalue
+// T is deduced to C, decltype(t) is C&&.  I guess it's ok to call .execute() on a C&&
+// Same argument as for static_assert(can_execute(B{}));
+
+static_assert(!can_execute(D{}));
+// D{}:  Expression type = D, value cat = prvalue
+// T is D, decltype(t) is D&&.  The value category and reference-ness is not particularly important here however since
+// there is no D::execute() what *any* qualifcations.
+static_assert(!can_execute(42));
+// 42:  Expression type = int, value cat = prvalue
+// T is int, decltype(t) is int&&
+
+/*
+1)  If your implementation uses a forwarding reference, why would replacing std::forward<T>(obj) with
+    std::move(obj) be incorrect?
+    - I don't understand.  I am using a forwarding reference (a template with a &&-qualified template parameter) but
+      I am not using std::forward anywhere..  I don't see any place to use either std::forward or std::move.
+*/
+
+}  // namespace ex24
+
+
+
+namespace ex25 {
+// This time, implement a function called execute that actually invokes the argument's .execute() member function,
+// preserving the caller's const qualification and lvalue/rvalue distinction.
+// If the operation is unsupported, return -1.
+
+template<typename T>
+constexpr auto execute2(T&& t) -> decltype((std::declval<decltype(t)>().execute(),1)) {
+    return std::forward<T>(t).execute();
+}
+
+constexpr auto execute2(...) -> int {
+    return -1;
+}
+
+template<typename T>
+constexpr auto execute(T&& t) -> decltype((std::forward<T>(t).execute(),1)) {
+    return std::forward<T>(t).execute();
+}
+
+constexpr auto execute(...) -> int {
+    return -1;
+}
+
+
+struct A {
+    constexpr int execute() &  { return 1; }
+    constexpr int execute() && { return 2; }
+};
+
+struct B {
+    constexpr int execute() const { return 3; }
+};
+
+struct C {};
+
+struct D {
+    constexpr int execute() && { return 4; }
+};
+
+inline A a;
+inline const B b;
+inline D d;
+
+
+static_assert(execute(a) == 1);
+static_assert(execute(A{}) == 2);
+static_assert(execute(std::move(a)) == 2);
+// The type of the expression std::move(a) is A and its value category us xvalue.
+
+static_assert(execute(b) == 3);
+static_assert(execute(B{}) == 3);
+
+static_assert(execute(C{}) == -1);
+static_assert(execute(42) == -1);
+// The type of the expression 42 is int and its value category is prvalue.  
+
+static_assert(execute(d) == -1);
+static_assert(execute(D{}) == 4);
+// The expression D{} is a prvalue of type D.  T is deduced to D, and decltype(t) is D&&.  't.execute()' inside decltype
+// would cause compilation of the T&& template to fail, because 't' is a named variable, which is always an lvalue
+// expression.  So decltype(t.execute()) would be probing for the existence of a D or D&-callable overload of D::execute.
+// 
+
+/*
+1)  Suppose you correctly constrain the function using std::declval, but simply write return t.execute(); in the
+    function body. Which of the above assertions would present problems, and why?
+    - Anywhere where execute can't be called on an lvalue; that is, where it can't be called on a T or a T&.  D is an
+      example.  It would also select the wrong overload for A.
+*/
+
+}  // namespace 25
+
+
+
+
+namespace ex26 {
+// Extend your previous implementation so that a successful call to execute preserves the exact return type of
+// the underlying member function, including references.  Continue returning an int with value -1 when the operation
+// is unsupported.
+
+template<typename T>
+constexpr auto execute(T&& t) -> decltype(std::forward<T>(t).execute()) {
+    return std::forward<T>(t).execute();
+} 
+
+constexpr auto execute(...) -> int {
+    return -1;
+}
+
+
+struct A {
+    constexpr int execute() &  { return 1; }
+    constexpr int execute() && { return 2; }
+};
+
+struct B {
+    constexpr int execute() const { return 3; }
+};
+
+struct C {};
+
+struct D {
+    constexpr int execute() && { return 4; }
+};
+
+struct E {
+    constexpr double execute() const { return 3.14; }
+};
+
+struct F {
+    int value = 42;
+
+    constexpr int& execute() { return value; }
+    constexpr const int& execute() const { return value; }
+};
+
+struct G {
+    constexpr void execute() const {}
+};
+
+struct H {
+    constexpr int execute() & { return 5; }
+    constexpr double execute() && { return 6.5; }
+};
+
+inline A a;
+inline const B b;
+inline D d;
+inline F f;
+inline const F cf;
+inline H h;
+
+// Previous requirements
+static_assert(execute(a) == 1);
+static_assert(execute(A{}) == 2);
+static_assert(execute(std::move(a)) == 2);
+
+static_assert(execute(b) == 3);
+static_assert(execute(B{}) == 3);
+
+static_assert(execute(C{}) == -1);
+static_assert(execute(42) == -1);
+
+static_assert(execute(d) == -1);
+static_assert(execute(D{}) == 4);
+
+// Return type preservation
+static_assert(execute(E{}) == 3.14);
+
+static_assert(std::is_same_v<decltype(execute(E{})), double>);
+static_assert(std::is_same_v<decltype(execute(f)), int&>);
+static_assert(std::is_same_v<decltype(execute(cf)), const int&>);
+static_assert(std::is_same_v<decltype(execute(G{})), void>);
+static_assert(std::is_same_v<decltype(execute(C{})), int>);
+
+// Different return types depending on value category
+static_assert(execute(h) == 5);
+static_assert(execute(H{}) == 6.5);
+
+static_assert(std::is_same_v<decltype(execute(h)), int>);
+static_assert(std::is_same_v<decltype(execute(H{})), double>);
+
+// Verify reference semantics and void invocation
+static_assert([] {
+    F obj{};
+    execute(obj) = 100;
+    execute(G{});
+    return obj.value == 100;
+}());
+
+/*
+1)  Is it legal for a function returning void to contain a return statement with an expression?
+    - Sure is:
+    void f();
+    void test() {
+        return f();
+    }
+    void test2() {
+        return (void)7;
+    }
+*/
+}  // namespace ex26
+
+
+
+
+namespace ex27 {
+// Implement can_execute_v<T> so that it determines whether .execute() can be called on an expression
+// produced by std::declval<T>().
+
+
+template<typename T, typename U = bool>
+struct can_execute_t : std:: false_type {
+   //...
+};
+
+template<typename T>
+struct can_execute_t<T, decltype((std::declval<T>().execute(),true))> : std::true_type {
+    //...
+};
+
+template<typename T>
+constexpr bool can_execute_v = can_execute_t<T>::value;
+
+
+
+struct A {
+    void execute() &;
+};
+
+struct B {
+    void execute() &&;
+};
+
+struct C {
+    int execute() const;
+};
+
+struct D {};
+
+struct E {
+    E() = delete;
+    double execute() const;
+};
+
+struct F {
+    void execute() const = delete;
+};
+
+static_assert(can_execute_v<A&>);  // Fails
+static_assert(!can_execute_v<A>);
+static_assert(!can_execute_v<A&&>);
+static_assert(!can_execute_v<const A&>);
+
+static_assert(can_execute_v<B>);
+static_assert(can_execute_v<B&&>);  // Fails
+static_assert(!can_execute_v<B&>);
+static_assert(!can_execute_v<const B&&>);
+
+static_assert(can_execute_v<C>);  // Fails
+static_assert(can_execute_v<const C&>);  // Fails
+
+static_assert(!can_execute_v<D>);
+static_assert(can_execute_v<E>);  // Fails
+static_assert(!can_execute_v<F>);
+
+static_assert(!can_execute_v<int>);
+static_assert(!can_execute_v<void>);
+
+// For the purposes of this exercise, is there any difference between std::declval<A>() and std::declval<A&&>()?
+// - Yes.  declval<A>() is an expression of type A with value category lvalue.  declval<A&&>() is an expression
+//   of type A with a value catgory xvalue.
+
+} // namespace ex27
+
+
+
+
+
+
+
 
 
 
