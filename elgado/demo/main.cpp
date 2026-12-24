@@ -6,8 +6,8 @@
 #include <chrono>
 #include <random>
 
-#include "utils.h"
-#include "sdmk2.h"
+#include <sdmk2/utils.h>
+#include <sdmk2/sdmk2.h>
 
 
 int main(int argc, char* argv[]) {
