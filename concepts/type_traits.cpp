@@ -3,6 +3,10 @@
 #include <vector>
 #include <string>
 #include <utility>
+#include <memory>
+#include <concepts>
+
+
 
 //
 // 12/20/2026
@@ -2398,22 +2402,504 @@ Why is the typename keyword necessary in std::void_t<typename T::value_type>?
 
 
 
+namespace ex29 {
+// Implement a variable template called has_container_types_v<T> that evaluates to true if T has both an accessible
+// nested value_type and an accessible nested size_type.
+
+template<typename T, typename U = void>
+struct has_container_types_impl : std::false_type {
+    //...
+};
+
+template<typename T>
+struct has_container_types_impl<T, std::void_t<typename T::value_type, typename T::size_type>> : std::true_type {
+    //...
+};
+
+
+template<typename T>
+constexpr bool has_container_types_v = has_container_types_impl<T>::value;
+
+struct A {
+    using value_type = int;
+    using size_type = unsigned;
+};
+
+struct B {
+    using value_type = int;
+};
+
+struct C {
+    using size_type = unsigned;
+};
+
+struct D {
+    using value_type = void;
+    using size_type = void;
+};
+
+struct E {
+    using value_type = int;
+    int size_type;
+};
+
+static_assert(has_container_types_v<A>);
+static_assert(!has_container_types_v<B>);
+static_assert(!has_container_types_v<C>);
+static_assert(has_container_types_v<D>);
+static_assert(!has_container_types_v<E>);
+
+static_assert(has_container_types_v<std::vector<int>>);
+static_assert(has_container_types_v<std::string>);
+static_assert(!has_container_types_v<std::unique_ptr<int>>);
+static_assert(!has_container_types_v<int>);
+
+/*
+What type does std::void_t<> denote when supplied with zero template arguments?
+- void
+*/
+
+} // namespace ex29
+
+
+
+
+namespace ex30 {
+// Implement can_execute_v<T> that determines whether .execute() can be invoked on an expression produced by
+// std::declval<T>().
+
+
+template<typename T, typename U=void>
+struct can_execute_impl : std::false_type {
+    //...
+};
+
+template<typename T>
+struct can_execute_impl<T, std::void_t<decltype(std::declval<T>().execute())>> : std::true_type {
+//struct can_execute_impl<T, std::void_t<decltype(std::declval<T>().execute())>> : std::true_type {
+    //...
+};
+
+template<typename T>
+constexpr bool can_execute_v = can_execute_impl<T>::value;
+
+
+struct A {
+    void execute() &;
+};
+
+struct B {
+    void execute() &&;
+};
+
+struct C {
+    int execute() const;
+};
+
+struct D {};
+
+struct E {
+    E() = delete;
+    double execute() const;
+};
+
+struct F {
+    void execute() const = delete;
+};
+
+static_assert(can_execute_v<A&>);
+static_assert(!can_execute_v<A>);
+static_assert(!can_execute_v<A&&>);
+static_assert(!can_execute_v<const A&>);
+
+static_assert(can_execute_v<B>);
+static_assert(can_execute_v<B&&>);
+static_assert(!can_execute_v<B&>);
+static_assert(!can_execute_v<const B&&>);
+
+static_assert(can_execute_v<C>);
+static_assert(can_execute_v<const C&>);
+
+static_assert(!can_execute_v<D>);
+static_assert(can_execute_v<E>);
+static_assert(!can_execute_v<F>);
+
+static_assert(!can_execute_v<int>);
+static_assert(!can_execute_v<void>);
+
+// Why does std::declval<T>() work for a type whose default constructor is deleted, whereas T{} does not,
+// even inside an unevaluated context?
+// -Seems like a language defficiency.  T{} should absolutely work in an unevaluated context.  But the answer is
+//  probably that declval doesn't have a body that actually tries to "run" T{}.  We're only looking at the declaration
+//  to determine its return type.  In other words, declval is never defined.
+
+} // namespace ex30
 
 
 
 
 
+namespace ex31 {
+// Implement executes_to_int_v<T>, which evaluates to true if .execute() can be invoked on an expression produced
+// by std::declval<T>() and its return type is exactly int.
+
+template<typename T>
+using ExecuteType = decltype(std::declval<T>().execute());
+
+template<typename T, typename U=void>
+struct executes_to_int_impl : std::false_type {
+    //...
+};
+
+template<typename T>
+struct executes_to_int_impl<T, std::enable_if_t<std::is_same_v<ExecuteType<T>,int>,void>> : std::true_type {
+    //...
+};
+
+
+template<typename T>
+constexpr bool executes_to_int_v = executes_to_int_impl<T>::value;
+
+struct A {
+    int execute() &;
+};
+
+struct B {
+    int execute() &&;
+};
+
+struct C {
+    double execute() const;
+};
+
+struct D {};
+
+struct E {
+    E() = delete;
+    int execute() const;
+};
+
+struct F {
+    int execute() const = delete;
+};
+
+struct G {
+    int& execute();
+};
+
+struct H {
+    void execute();
+};
+
+struct I {
+    int execute() &;
+    double execute() &&;
+};
+
+static_assert(executes_to_int_v<A&>);
+static_assert(!executes_to_int_v<A>);
+static_assert(!executes_to_int_v<const A&>);
+
+static_assert(executes_to_int_v<B>);
+static_assert(!executes_to_int_v<B&>);
+
+static_assert(!executes_to_int_v<C>);
+static_assert(!executes_to_int_v<D>);
+static_assert(executes_to_int_v<E>);
+static_assert(!executes_to_int_v<F>);
+static_assert(!executes_to_int_v<G>);
+static_assert(!executes_to_int_v<H>);
+
+static_assert(executes_to_int_v<I&>);
+static_assert(!executes_to_int_v<I>);
+
+static_assert(!executes_to_int_v<int>);
+static_assert(!executes_to_int_v<void>);
+
+/*
+Would wrapping std::is_same<decltype(std::declval<T>().execute()), int> inside std::void_t be sufficient to
+enforce the return type requirement? Why or why not?
+- Probably that's what i should have done
+*/
+
+} // namespace ex31
 
 
 
 
 
+namespace ex32 {
+// Implement executes_to_v<T, R> that evaluates to true if .execute() can be invoked on an expression produced
+// by std::declval<T>() and returns exactly R.
+
+template<typename T>
+using ExecuteType = decltype(std::declval<T>().execute());
+
+
+template<typename T, typename R, typename D = void>
+struct executes_to_impl : std::false_type {
+    //...
+};
+
+template<typename T, typename R>
+struct executes_to_impl<T, R, std::enable_if_t<std::is_same_v<ExecuteType<T>,R>>> : std::true_type {
+    //...
+};
+
+
+template<typename T, typename R>
+constexpr bool executes_to_v = executes_to_impl<T,R>::value;
+
+
+struct A {
+    int execute() &;
+    double execute() &&;
+};
+
+struct B {
+    int& execute();
+    const int& execute() const;
+};
+
+struct C {
+    void execute() const;
+};
+
+struct D {};
+
+struct E {
+    int execute() const = delete;
+};
+
+
+static_assert(executes_to_v<A&, int>);
+static_assert(executes_to_v<A, double>);
+static_assert(!executes_to_v<A, int>);
+static_assert(!executes_to_v<const A&, int>);
+
+static_assert(executes_to_v<B&, int&>);
+static_assert(executes_to_v<const B&, const int&>);
+static_assert(!executes_to_v<B&, int>);
+static_assert(!executes_to_v<B&, const int&>);
+
+static_assert(executes_to_v<C, void>);
+static_assert(!executes_to_v<C, int>);
+
+static_assert(!executes_to_v<D, void>);
+static_assert(!executes_to_v<E, int>);
+static_assert(!executes_to_v<int, int>);
+static_assert(!executes_to_v<void, void>);
+
+/*
+If we wanted to accept return types implicitly convertible to R instead of requiring an exact match, which
+standard library type trait would you use?
+- Probably std::is_convertible
+*/
+
+} // namespace ex32
 
 
 
 
 
+namespace ex33 {
+// Implement a function called execute_if_int that invokes .execute() if its return type is exactly int. Otherwise,
+// return -1.
 
+
+template<typename T>
+constexpr int execute_if_int(T&& t) {
+    if constexpr (ex32::executes_to_v<T,int>) {
+        return std::forward<T>(t).execute();
+        //return t.execute();
+    }
+    return -1;
+}
+
+struct A {
+    constexpr int execute() & { return 1; }
+    constexpr double execute() && { return 2.5; }
+};
+
+struct B {
+    constexpr int execute() && { return 3; }
+};
+
+struct C {
+    constexpr int execute() const { return 4; }
+};
+
+struct D {
+    void execute();
+};
+
+struct E {
+    int& execute();
+};
+
+struct F {};
+
+inline A a;
+inline B b;
+inline const C c;
+
+static_assert(execute_if_int(a) == 1);
+static_assert(execute_if_int(A{}) == -1);
+static_assert(execute_if_int(std::move(a)) == -1);
+
+static_assert(execute_if_int(b) == -1);
+static_assert(execute_if_int(B{}) == 3);
+// If i do t.execute() instead of std::forward<T>(t).execute(), this fails.  B{} is an expression of type B with value
+// caregory prvalue.  In the execute_if_int that is instantiated, T is deduced to B (forwarding rules), so decltype(t)
+// is B&&.  However, t is an lvalue expression.  Because it is an lvalue, although its type is B&&, the .execute() call
+// is to the &-overload (actually, is it B::execute(B&*) or B::execute(B*)???), which does not exist.  std::forward<T>(t)
+// synthesizes a B&& xvalue so the && overload is selected.
+
+static_assert(execute_if_int(c) == 4);
+static_assert(execute_if_int(D{}) == -1);
+static_assert(execute_if_int(E{}) == -1);
+static_assert(execute_if_int(F{}) == -1);
+static_assert(execute_if_int(42) == -1);
+
+
+/*
+If your function takes a forwarding reference T&& obj, is there any difference between using executes_to_v<T, int>
+and executes_to_v<T&&, int> as the constraint?
+- Apparently not
+*/
+
+} // namespace ex33
+
+
+
+namespace ex34 {
+// Implement an overload of execute that invokes .execute() whenever its return type is exactly int, preserving
+// the caller's value category and const qualification.
+// ex32::executes_to_v
+
+template<typename T>
+constexpr auto execute(T&& t) -> std::enable_if_t<ex32::executes_to_v<T,int>,int> {
+    return std::forward<T>(t).execute();
+}
+
+struct Device {};
+
+constexpr int execute(const Device&) {
+    return -2;
+}
+
+constexpr int execute(...) {
+    return -1;
+}
+
+struct A : Device {
+    constexpr int execute() const { return 10; }
+};
+
+struct B : Device {
+    constexpr double execute() const { return 3.14; }
+};
+
+struct C : Device {};
+
+struct D : Device {
+    constexpr int execute() && { return 20; }
+};
+
+struct E {
+    constexpr int execute() const { return 30; }
+};
+
+inline D d;
+
+static_assert(execute(A{}) == 10);
+static_assert(execute(B{}) == -2);
+static_assert(execute(C{}) == -2);
+static_assert(execute(d) == -2);
+static_assert(execute(D{}) == 20);
+static_assert(execute(E{}) == 30);
+static_assert(execute(42) == -1);
+
+
+/*
+Why is the const Device& overload preferred over the ellipsis overload when calling execute(C{})?
+- Because the match is more specific
+*/
+
+} // namespace ex34
+
+
+
+namespace ex35 {
+// Define a concept named ExecutesToInt using your existing ex32::executes_to_v trait. Then use that concept to
+// constrain your function template so that the existing fallback overloads continue to work.
+// ex32::executes_to_v
+
+template<typename T>
+concept ExecutesToInt = ex32::executes_to_v<T,int>;
+
+template<typename T>
+requires ExecutesToInt<T>
+constexpr int execute(T&& t) {
+    return std::forward<T>(t).execute();
+}
+
+struct Device {};
+
+constexpr int execute(const Device&) {
+    return -2;
+}
+
+constexpr int execute(...) {
+    return -1;
+}
+
+
+struct A : Device {
+    constexpr int execute() const { return 10; }
+};
+
+struct B : Device {
+    constexpr double execute() const { return 3.14; }
+};
+
+struct C : Device {};
+
+struct D : Device {
+    constexpr int execute() && { return 20; }
+};
+
+struct E {
+    constexpr int execute() const { return 30; }
+};
+
+inline D d;
+
+// Concept tests
+static_assert(ExecutesToInt<A>);
+static_assert(!ExecutesToInt<B>);
+static_assert(!ExecutesToInt<C>);
+static_assert(ExecutesToInt<D>);
+static_assert(!ExecutesToInt<D&>);
+static_assert(ExecutesToInt<E>);
+static_assert(!ExecutesToInt<int>);
+
+// Overload resolution tests
+static_assert(execute(A{}) == 10);
+static_assert(execute(B{}) == -2);
+static_assert(execute(C{}) == -2);
+static_assert(execute(d) == -2);
+static_assert(execute(D{}) == 20);
+static_assert(execute(E{}) == 30);
+static_assert(execute(42) == -1);
+
+/*
+Can you write a requires clause directly using ex32::executes_to_v<T, int> without defining a named concept?
+- Yes
+*/
+
+
+} // namespace ex35
 
 
 
