@@ -2094,9 +2094,322 @@ static_assert(!can_execute_v<void>);
 
 // For the purposes of this exercise, is there any difference between std::declval<A>() and std::declval<A&&>()?
 // - Yes.  declval<A>() is an expression of type A with value category lvalue.  declval<A&&>() is an expression
-//   of type A with a value catgory xvalue.
+//   of type A&& with a value catgory xvalue.
 
 } // namespace ex27
+
+
+
+namespace ex28a {
+// Predict the value of each of the six instantiations below, then verify your predictions using static_assert.
+
+// Primary template
+template<typename T, typename U = int>
+struct Potato {
+    static constexpr int value = 1;
+};
+
+// Partial specialization for double
+template<typename T>
+struct Potato<T, double> {
+    static constexpr int value = 2;
+};
+
+// Partial specialization for T
+template<typename T>
+struct Potato<T, T> {
+    static constexpr int value = 3;
+};
+
+// Potato<float>::value
+// Complete arg list is <float,int>; matches neither specialization (<float, double> and <float, float>), so the
+// primary wins
+static_assert(Potato<float>::value==1);
+
+// Potato<int>::value
+// Complete arg list is <int,int>; matches the specialization <int, int> but not the specialization <int,double>,
+// so the <int,int> specialization wins.
+static_assert(Potato<int>::value==3);
+
+// Potato<int, double>::value
+// Matches only the <T,double> specialization
+static_assert(Potato<int,double>::value==2);
+
+// Potato<float, float>::value
+// Matches only the <T,T> specialization, so that one wins
+static_assert(Potato<float,float>::value==3);
+
+// Potato<double, int>::value
+// Matches only the primary
+static_assert(Potato<double,int>::value==1);
+
+
+// Potato<void, void>::value
+// Matches the <T,T> specialization
+static_assert(Potato<void,void>::value==3);
+
+/*
+What happens when you request Potato<double, double>::value, and why?
+- I think this matches the <T,T> specialization and the primary.  It does not match the <T,double> specialization, since
+  this specialization has only one template argument but we're providing two.  The <T,double> specialization will only
+  ever match an instantiation with a single template argument.  Since it matches exactly one specialization, the
+  <T,T> specialization, ::value==3
+*/
+
+} // namespace ex28a
+
+
+
+
+namespace ex28b {
+
+template<typename T, typename U = double>
+struct Potato {
+    static constexpr int value = 1;
+};
+
+template<typename T>
+struct Potato<T, double> {
+    static constexpr int value = 2;
+};
+
+// Predict the results
+// Potato<int>::value
+// The full argument list is <int,double>, which matches the partial specializtion, so that wins
+static_assert(Potato<int>::value==2);
+
+// Potato<int, double>::value
+// The full argument list is <int,double>, which matches the partial specializtion, so that wins
+static_assert(Potato<int,double>::value==2);
+
+// Potato<double>::value
+// The full argument list is <double,double>, which matches the partial specializtion, so that wins
+static_assert(Potato<double>::value==2);
+
+// Potato<double, double>::value
+// The full argument list is <double,double>, which matches the partial specializtion, so that wins
+static_assert(Potato<double,double>::value==2);
+
+// Potato<double, int>::value
+// The full argument list is <double,int>, which only matches the primary
+static_assert(Potato<double,int>::value==1);
+
+
+// Do these assertions succeed?
+static_assert(std::is_same_v<Potato<int>, Potato<int, double>>);
+static_assert(std::is_same_v<Potato<double>, Potato<double, double>>);
+// Yes, both succeed
+
+/*
+If Potato<int> and Potato<int, double> are identical types, is it possible for them to select different partial
+specializations based on how many arguments the programmer explicitly supplied?
+- No
+*/
+
+} // namespace ex28b
+
+
+
+namespace ex28c {
+
+template<typename T, typename U = void>
+struct Potato {
+    static constexpr int value = 1;
+};
+
+template<typename T>
+struct Potato<T, typename T::value_type> {
+    static constexpr int value = 2;
+};
+
+struct A {
+    using value_type = int;
+};
+
+struct B {
+    using value_type = void;
+};
+
+struct C {};
+
+// Potato<A>::value
+// The full argument list is <A,void>.  The argument list for the specialization is <A,A::value_type>, which is <A,int>,
+// which does not match, so the primary is selected.
+static_assert(Potato<A>::value==1);
+
+// Potato<A, int>::value
+// The full argument list is <A,int>.  The argument list for the specialization is <A,A::value_type>, which is <A,int>,
+// which matches, so the specialization is selected
+static_assert(Potato<A,int>::value==2);
+
+// Potato<A, double>::value
+// The full argument list is <A,double>.  The argument list for the specialization is <A,A::value_type>, which is <A,int>,
+// which does not match, so the primary is selected
+static_assert(Potato<A,double>::value==1);
+
+// Potato<B>::value
+// The full argument list is <B,void>.  The argument list for the specialization is <B,B::value_type>, which is <B,void>,
+// which matches, so the specialization is selected
+static_assert(Potato<B>::value==2);
+
+// Potato<C>::value
+// The full argument list is <C,void>.  The argument list for the specialization is <C,C::value_type>, which does not
+// compile, so the primary is selected
+static_assert(Potato<C>::value==1);
+
+// Potato<int>::value
+// The full argument list is <int,void>.  The argument list for the specialization is <int,int::value_type>, which does not
+// compile, so the primary is selected
+static_assert(Potato<int>::value==1);
+
+
+/*
+If Potato<A> and Potato<C> both select the primary template, is the reason for selecting it the same in both cases?
+- No.  Potato<A> fails to select the specialization, but for Potato<C> the specialization will not compile
+*/
+
+} // namespace ex28c
+
+
+
+namespace ex28d {
+
+template<typename T, typename U = void>
+struct Potato {
+    static constexpr int value = 1;
+};
+
+template<typename T>
+struct Potato<T, std::void_t<typename T::value_type>> {
+    static constexpr int value = 2;
+};
+
+struct A {
+    using value_type = int;
+};
+
+struct B {
+    using value_type = void;
+};
+
+struct C {};
+
+// Potato<A>::value
+// The complete argument list is <A,void>.  The argument list for the specialization is <A,void_t<A::value_type>>, which
+// is <A,void>, which matches, so the specialization is selected.
+static_assert(Potato<A>::value==2);
+
+
+// Potato<A, int>::value
+// The complete argument list is <A,int>.  The argument list for the specialization is <A,void_t<A::value_type>>, which
+// is <A,void>.  This does not match, so the primary is selected
+static_assert(Potato<A,int>::value==1);
+
+// Potato<A, double>::value
+// The complete argument list is <A,double>.  The argument list for the specialization is <A,void_t<A::value_type>>, which
+// is <A,void>, which does not match, so the primary is selected.
+static_assert(Potato<A,double>::value==1);
+
+// Potato<B>::value
+// The complete argument list is <B,void>.  The argument list for the specialization is <B,void_t<B::value_type>>, which
+// is <B,void>, which matches, so the specialization is selected.
+static_assert(Potato<B>::value==2);
+
+// Potato<C>::value
+// The complete argument list is <C,void>.  The argument list for the specialization is <C,void_t<C::value_type>>, which
+// fails substitution, so the primary is selected
+static_assert(Potato<C>::value==1);
+
+// Potato<int>::value
+// The complete argument list is <int,void>.  The argument list for the specialization is <int,void_t<int::value_type>>, which
+// fails substitution, so the primary is selected
+static_assert(Potato<int>::value==1);
+
+/*
+Why doesn't std::void_t<typename C::value_type> simply evaluate to void, given that std::void_t completely ignores
+its template arguments?
+- It ignores them but substitution still has to succeed
+*/
+
+} // namespace ex28d
+
+
+
+
+namespace ex28e {
+// Implement a variable template called has_value_type_v<T> that evaluates to true if T has an accessible nested
+// type named value_type.
+
+template<typename T, typename U=void>
+struct has_value_type_impl {
+    static constexpr bool value = false;
+};
+
+template<typename T>
+struct has_value_type_impl<T, std::void_t<typename T::value_type>> {
+    static constexpr bool value = true;
+};
+
+template<typename T>
+constexpr bool has_value_type_v = has_value_type_impl<T>::value;
+
+struct A {
+    using value_type = int;
+};
+
+struct B {
+    typedef double value_type;
+};
+
+struct C {
+    int value_type;
+};
+
+struct D {};
+
+struct E {
+    using value_type = void;
+};
+
+struct F {
+private:
+    using value_type = int;
+};
+
+static_assert(has_value_type_v<A>);
+static_assert(has_value_type_v<B>);
+static_assert(!has_value_type_v<C>);
+static_assert(!has_value_type_v<D>);
+static_assert(has_value_type_v<E>);
+static_assert(!has_value_type_v<F>);
+
+static_assert(has_value_type_v<std::vector<int>>);
+static_assert(has_value_type_v<std::string>);
+static_assert(!has_value_type_v<int>);
+static_assert(!has_value_type_v<void>);
+
+/*
+Why is the typename keyword necessary in std::void_t<typename T::value_type>?
+- Because T::value_type is a "dependent name" (it's dependent on T).  For some T, T::value_type might be a member variable
+  instead of a type alias.
+*/
+
+} // namespace ex28e
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
