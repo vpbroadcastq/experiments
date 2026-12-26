@@ -3765,18 +3765,180 @@ Why wouldn't putting a static_assert inside each member function's body be suffi
 
 
 
+namespace ex48 {
+// Implement a function called transfer that reads an integer from a source device and writes it to a destination
+// device, repeating this operation count times.
+//
+// The function must:
+// - Accept the source and destination by mutable reference.
+// - Require that the source's read() returns exactly int.
+// - Require that the destination's write() accepts the integer stored in a local variable and returns exactly void.
+// - Participate in overload resolution only when both operations are supported.
+
+
+template<typename T>
+concept CanReadInt = requires(T& t) {
+    { t.read() } -> std::same_as<int>;
+};
+
+template<typename T>
+concept CanWriteIntLvalue = requires(T& t, int i) {
+    { t.write(i) } -> std::same_as<void>;
+};
+
+template<CanReadInt Src, CanWriteIntLvalue Dest>
+constexpr void transfer(Src& s, Dest& d, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) {
+        int curr = s.read();
+        d.write(curr);
+    }
+}
+
+struct Counter {
+    int current = 0;
+
+    constexpr int read() {
+        return ++current;
+    }
+};
+
+struct Accumulator {
+    int sum = 0;
+
+    constexpr void write(int n) {
+        sum += n;
+    }
+};
+
+struct BadSource {
+    double read();
+};
+
+struct BadDestination {
+    bool write(int);
+};
+
+struct LvalueDestination {
+    void write(int&);
+};
+
+struct RvalueDestination {
+    void write(int&&);
+};
+
+// Test infrastructure
+template<typename S, typename D>
+concept CanTransfer = requires(S& src, D& dst) {
+    { transfer(src, dst, 5) } -> std::same_as<void>;
+};
+
+static_assert(CanTransfer<Counter, Accumulator>);
+static_assert(!CanTransfer<BadSource, Accumulator>);
+static_assert(!CanTransfer<Counter, BadDestination>);
+static_assert(!CanTransfer<Accumulator, Counter>);
+static_assert(!CanTransfer<int, int>);
+
+static_assert(CanTransfer<Counter, LvalueDestination>);
+static_assert(!CanTransfer<Counter, RvalueDestination>);
+
+static_assert([] {
+    Counter src;
+    Accumulator dst;
+
+    transfer(src, dst, 5);
+
+    return src.current == 5 && dst.sum == 15;
+}());
+
+} // namespace ex48
 
 
 
+namespace ex49 {
+// Rewrite the following legacy code using concepts and requires expressions. Preserve its behavior, including
+// overload selection and reference qualification.
+
+// What the legacy sfinae does
+// -.flush() exists
+// -.flush() returns void
+// -.flush() is noexcept
+
+template<typename T>
+concept IsFlushable = requires(T&& t) {
+    { std::forward<T>(t).flush() } noexcept -> std::same_as<void>;
+};
+
+template<typename T>
+requires IsFlushable<T>
+constexpr bool try_flush(T&& t) {
+    std::forward<T>(t).flush();
+    return true;
+}
+
+constexpr bool try_flush(...) {
+    return false;
+}
+
+namespace legacy {
+template<typename T, typename = void>
+struct is_flushable : std::false_type {};
+
+template<typename T>
+struct is_flushable<T, std::void_t<
+    decltype(std::declval<T>().flush())
+>> : std::bool_constant<
+    std::is_same_v<decltype(std::declval<T>().flush()), void> &&
+    noexcept(std::declval<T>().flush())
+> {};
+
+template<typename T>
+constexpr auto try_flush(T&& obj) -> std::enable_if_t<is_flushable<T>::value, bool> {
+    std::forward<T>(obj).flush();
+    return true;
+}
+
+constexpr bool try_flush(...) {
+    return false;
+}
+} // namespace legacy
+
+// End of legacy implementation
 
 
+struct A {
+    constexpr void flush() noexcept {}
+};
 
+struct B {
+    constexpr void flush() {}
+};
 
+struct C {
+    constexpr int flush() noexcept { return 1; }
+};
 
+struct D {
+    constexpr void flush() && noexcept {}
+};
 
+struct E {};
 
+inline D d;
 
+static_assert(try_flush(A{}));
+static_assert(!try_flush(B{}));
+static_assert(!try_flush(C{}));
+static_assert(!try_flush(d));
+static_assert(try_flush(D{}));
+static_assert(!try_flush(E{}));
+static_assert(!try_flush(42));
 
+/*
+Could you eliminate the ellipsis overload entirely by using if constexpr while preserving the behavior exercised
+by these assertions?
+- Probably
+*/
+} // namespace ex49
 
 
 
