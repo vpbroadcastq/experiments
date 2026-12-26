@@ -5,7 +5,8 @@
 #include <utility>
 #include <memory>
 #include <concepts>
-
+#include <cstdint>
+#include <cstddef>
 
 
 //
@@ -2900,6 +2901,879 @@ Can you write a requires clause directly using ex32::executes_to_v<T, int> witho
 
 
 } // namespace ex35
+
+
+
+
+namespace ex36 {
+// Reimplement Exercise 35 using a requires expression to define ExecutesToInt, eliminating the dependency on our
+// previous SFINAE implementation.  The concept must determine whether .execute() is callable with the appropriate
+// const qualification and value category and returns exactly int.
+
+template<typename T>
+concept ExecutesToInt = requires(T&& t) {
+    { std::forward<T>(t).execute() } -> std::same_as<int>;
+};
+
+template<typename T>
+requires ExecutesToInt<T>
+constexpr int execute(T&& t) {
+    return std::forward<T>(t).execute();
+}
+
+
+struct Device {};
+
+constexpr int execute(const Device&) {
+    return -2;
+}
+
+constexpr int execute(...) {
+    return -1;
+}
+
+struct A : Device {
+    constexpr int execute() const { return 10; }
+};
+
+struct B : Device {
+    constexpr double execute() const { return 3.14; }
+};
+
+struct C : Device {};
+
+struct D : Device {
+    constexpr int execute() && { return 20; }
+};
+
+struct E {
+    constexpr int execute() const { return 30; }
+};
+
+struct F {
+    int& execute();
+};
+
+struct G {
+    void execute();
+};
+
+struct H {
+    int execute() = delete;
+};
+
+inline D d;
+
+// Concept tests
+static_assert(ExecutesToInt<A>);
+static_assert(!ExecutesToInt<B>);
+static_assert(!ExecutesToInt<C>);
+static_assert(ExecutesToInt<D>);
+static_assert(!ExecutesToInt<D&>);
+static_assert(ExecutesToInt<E>);
+static_assert(!ExecutesToInt<F>);
+static_assert(!ExecutesToInt<G>);
+static_assert(!ExecutesToInt<H>);
+static_assert(!ExecutesToInt<int>);
+static_assert(!ExecutesToInt<void>);
+
+// Overload resolution tests
+static_assert(execute(A{}) == 10);
+static_assert(execute(B{}) == -2);
+static_assert(execute(C{}) == -2);
+static_assert(execute(d) == -2);
+static_assert(execute(D{}) == 20);
+static_assert(execute(E{}) == 30);
+static_assert(execute(F{}) == -1);
+static_assert(execute(G{}) == -1);
+static_assert(execute(H{}) == -1);
+static_assert(execute(42) == -1);
+
+
+/*
+What would change if you replaced std::same_as<int> with std::convertible_to<int> in your compound requirement?
+- Well we'd run execute() on any object where execute() returned either an int or something implictly convertable
+  thereto.
+*/
+
+} // namespace ex36
+
+
+
+namespace ex37 {
+// Implement a concept called Readable that requires:
+// - An accessible nested type named value_type.
+// - A .read() operation returning exactly value_type.
+// - A .reset() operation with no restriction on its return type.
+// - Both operations must be callable on a mutable lvalue of the supplied object type.
+
+template<typename T>
+concept Readable = requires(T& t) {
+    typename T::value_type;
+    { t.read() } -> std::same_as<typename T::value_type>;
+    t.reset();
+};
+
+struct A {
+    using value_type = int;
+    int read();
+    void reset();
+};
+
+struct B {
+    using value_type = int;
+    double read();
+    void reset();
+};
+
+struct C {
+    int read();
+    void reset();
+};
+
+struct D {
+    using value_type = int;
+    int read();
+};
+
+struct E {
+    using value_type = double;
+    double read() const;
+    bool reset();
+};
+
+struct F {
+    using value_type = int;
+    int read() &&;
+    void reset();
+};
+
+struct G {
+    using value_type = int;
+    int& read();
+    void reset();
+};
+
+static_assert(Readable<A>);
+static_assert(!Readable<B>);
+static_assert(!Readable<C>);
+static_assert(!Readable<D>);
+static_assert(Readable<E>);
+static_assert(!Readable<F>);
+static_assert(!Readable<G>);
+
+static_assert(!Readable<int>);
+static_assert(!Readable<void>);
+
+/*
+If your compound requirement for .read() already references typename T::value_type, is a separate type requirement
+for value_type necessary?
+- Apparently not but from the perspective of wanting good error message it's probably better to have a distinct
+  requirement for the alias.
+*/
+
+} // namespace ex37
+
+
+
+
+namespace ex38 {
+
+template<typename T>
+concept First = requires {
+    T::value_type;
+};
+
+template<typename T>
+concept Second = requires {
+    typename T::value_type;
+};
+
+struct A {
+    using value_type = int;
+};
+
+struct B {
+    static constexpr int value_type = 42;
+};
+
+struct C {};
+
+// First<A> => true
+static_assert(!First<A>);
+// First<B> => true
+static_assert(First<B>);
+// First<C> => false
+static_assert(!First<C>);
+
+// Second<A> => true
+static_assert(Second<A>);
+// Second<B> => false
+static_assert(!Second<B>);
+// Second<C> => false
+static_assert(!Second<C>);
+
+
+/*
+What precisely is the compiler being asked to establish in each of the two concepts?
+- I suppose the first doesn't work when value_type is a type alias because you can't just write
+  TypeName;
+  Ex, you can't just write
+  int;
+*/
+
+
+} // namespace ex38
+
+
+
+
+namespace ex39 {
+// Implement a concept called IntegerReader that requires:
+// - An accessible nested type named value_type.
+// - value_type must be an integral type.
+// - value_type must occupy at least four bytes.
+// - .read() must be callable on a mutable lvalue and return exactly value_type.
+
+template<typename T>
+concept IntegerReader = requires(T& t) {
+    typename T::value_type;
+    requires std::is_integral_v<typename T::value_type>;
+    requires sizeof(typename T::value_type) >= 4;
+    { t.read() } -> std::same_as<typename T::value_type>;
+};
+
+struct A {
+    using value_type = std::int32_t;
+    value_type read();
+};
+
+struct B {
+    using value_type = std::uint64_t;
+    value_type read();
+};
+
+struct C {
+    using value_type = std::int16_t;
+    value_type read();
+};
+
+struct D {
+    using value_type = double;
+    value_type read();
+};
+
+struct E {
+    using value_type = std::int32_t;
+    double read();
+};
+
+struct F {
+    int read();
+};
+
+static_assert(IntegerReader<A>);
+static_assert(IntegerReader<B>);
+static_assert(!IntegerReader<C>);
+static_assert(!IntegerReader<D>);
+static_assert(!IntegerReader<E>);
+static_assert(!IntegerReader<F>);
+static_assert(!IntegerReader<void>);
+
+/*
+What would the following requirement actually establish?
+requires(T& t) {
+    std::integral<typename T::value_type>;
+};
+- Only that T::value_type is a type alias
+*/
+
+} // namespace ex39
+
+
+
+
+namespace ex40 {
+// Implement a concept called FixedBuffer with the following requirements:
+// - An accessible nested type named value_type.
+// - A static constant capacity whose value is greater than zero.
+// - The total storage implied by capacity * sizeof(value_type) must not exceed 4096 bytes.
+// - A .data() operation returning exactly value_type* on a mutable lvalue.
+// - A .data() operation returning exactly const value_type* on a const lvalue.
+
+
+template<typename T>
+concept FixedBuffer = requires(T& t) {
+    typename T::value_type;
+    requires T::capacity > 0;  // Require a static T::capacity exists, is comparable to int, and is > 0
+    requires T::capacity * sizeof(typename T::value_type) <= 4096;
+    { t.data() } -> std::same_as<typename T::value_type*>;
+    { static_cast<const T&>(t).data() } -> std::same_as<const typename T::value_type*>;
+};
+
+
+template<typename T>
+concept FixedBuffer2 = requires(T& t, const T& ct) {
+    typename T::value_type;
+    requires T::capacity > 0;  // Require a static T::capacity exists, is comparable to int, and is > 0
+    requires T::capacity * sizeof(typename T::value_type) <= 4096;
+    { t.data() } -> std::same_as<typename T::value_type*>;
+    { ct.data() } -> std::same_as<const typename T::value_type*>;
+};
+
+template<typename T, std::size_t N>
+struct Buffer {
+    using value_type = T;
+    static constexpr std::size_t capacity = N;
+
+    T* data();
+    const T* data() const;
+};
+
+struct A {
+    using value_type = int;
+    static constexpr std::size_t capacity = 10;
+
+    int* data();
+};
+
+struct B {
+    using value_type = int;
+    static constexpr std::size_t capacity = 10;
+
+    int* data();
+    int* data() const;
+};
+
+struct C {
+    using value_type = int;
+
+    int* data();
+    const int* data() const;
+};
+
+static_assert(FixedBuffer<Buffer<char, 4096>>);
+static_assert(!FixedBuffer<Buffer<char, 4097>>);
+static_assert(!FixedBuffer<Buffer<char, 0>>);
+
+static_assert(FixedBuffer<Buffer<std::uint32_t, 1024>>);
+static_assert(!FixedBuffer<Buffer<std::uint32_t, 1025>>);
+
+static_assert(!FixedBuffer<A>);
+static_assert(!FixedBuffer<B>);
+static_assert(!FixedBuffer<C>);
+static_assert(!FixedBuffer<int>);
+
+/*
+Can a single requires expression declare multiple hypothetical parameters, including both a mutable and a const
+reference to the same type?
+- Yes, see FixedBuffer2, but i'm not sure it gets you all that much
+*/
+
+} // namespace ex40
+
+
+
+
+
+
+namespace ex41 {
+// Implement a concept called SafeDevice with the following requirements:
+// - .open() must return exactly bool. It may throw.
+// - .close() must return exactly void and be non-throwing.
+// - .is_open() must be callable on a const object, return exactly bool, and be non-throwing.
+
+template<typename T>
+concept SafeDevice = requires(T& t) {
+    { t.open() } -> std::same_as<bool>;
+    { t.close() } noexcept -> std::same_as<void>;
+    { static_cast<const T&>(t).is_open() } noexcept -> std::same_as<bool>;
+};
+
+struct A {
+    bool open();
+    void close() noexcept;
+    bool is_open() const noexcept;
+};
+
+struct B {
+    bool open();
+    void close();
+    bool is_open() const noexcept;
+};
+
+struct C {
+    bool open();
+    void close() noexcept;
+    bool is_open() noexcept;
+};
+
+struct D {
+    bool open();
+    void close() noexcept;
+    bool is_open() const;
+};
+
+struct E {
+    int open();
+    void close() noexcept;
+    bool is_open() const noexcept;
+};
+
+struct F {
+    bool open() noexcept;
+    void close() noexcept;
+    bool is_open() const noexcept;
+};
+
+static_assert(SafeDevice<A>);
+static_assert(!SafeDevice<B>);
+static_assert(!SafeDevice<C>);
+static_assert(!SafeDevice<D>);
+static_assert(!SafeDevice<E>);
+static_assert(SafeDevice<F>);
+static_assert(!SafeDevice<int>);
+
+/*
+Would the following simple requirement establish that close() is non-throwing?
+requires(T& t) {
+    noexcept(t.close());
+}
+- No.  It would need to be
+  requires(T& t) {
+      requires noexcept(t.close());
+  }
+*/
+
+} // namespace ex41
+
+
+
+
+namespace ex42 {
+// Implement three concepts:
+// - ReadableDevice — supports a non-throwing .read() returning exactly int.
+// - WritableDevice — supports a non-throwing .write(int) returning exactly void.
+// - DuplexDevice — satisfies both of the preceding concepts.
+// All operations should be tested on mutable lvalues.
+
+template<typename T>
+concept ReadableDevice = requires(T& t) {
+    { t.read() } noexcept -> std::same_as<int>;
+};
+
+template<typename T>
+concept WritableDevice = requires(T& t) {
+    { t.write(7) } noexcept -> std::same_as<void>;
+};
+
+template<typename T>
+concept DuplexDevice = ReadableDevice<T> && WritableDevice<T>;
+
+struct A {
+    int read() noexcept;
+};
+
+struct B {
+    void write(int) noexcept;
+};
+
+struct C {
+    int read() noexcept;
+    void write(int) noexcept;
+};
+
+struct D {
+    int read();
+    void write(int) noexcept;
+};
+
+struct E {
+    int read() noexcept;
+    bool write(int) noexcept;
+};
+
+static_assert(ReadableDevice<A>);
+static_assert(!WritableDevice<A>);
+
+static_assert(!ReadableDevice<B>);
+static_assert(WritableDevice<B>);
+
+static_assert(ReadableDevice<C>);
+static_assert(WritableDevice<C>);
+
+static_assert(!DuplexDevice<A>);
+static_assert(!DuplexDevice<B>);
+static_assert(DuplexDevice<C>);
+static_assert(!DuplexDevice<D>);
+static_assert(!DuplexDevice<E>);
+static_assert(!DuplexDevice<int>);
+
+
+/*
+Would a device with the following member function satisfy your WritableDevice concept?
+void write(double) noexcept;
+- Probably
+*/
+
+} // namespace ex42
+
+
+
+namespace ex43 {
+// Implement three overloads of classify returning:
+// - 0 for arbitrary types.
+// - 1 for readable devices.
+// - 2 for duplex devices.
+
+template<typename T>
+concept ReadableDevice = requires(T& t) {
+    { t.read() } noexcept -> std::same_as<int>;
+};
+
+template<typename T>
+concept WritableDevice = requires(T& t) {
+    { t.write(7) } noexcept -> std::same_as<void>;
+};
+
+template<typename T>
+concept DuplexDevice = ReadableDevice<T> && WritableDevice<T>;
+
+
+template<typename T>
+requires ReadableDevice<T>
+constexpr int classify(const T& t) {
+    return 1;
+}
+
+template<typename T>
+requires DuplexDevice<T>
+constexpr int classify(const T& t) {
+    return 2;
+}
+
+constexpr int classify(...) {
+    return 0;
+}
+
+
+struct A {
+    int read() noexcept;
+};
+
+struct B {
+    void write(int) noexcept;
+};
+
+struct C {
+    int read() noexcept;
+    void write(int) noexcept;
+};
+
+struct D {};
+
+static_assert(classify(A{}) == 1);
+static_assert(classify(B{}) == 0);
+static_assert(classify(C{}) == 2);
+static_assert(classify(D{}) == 0);
+static_assert(classify(42) == 0);
+
+/*
+When calling classify(C{}), how many of your overloads are viable, and why is the call unambiguous?
+- All the overloads are viable but the return 2 variant is chosen because it is the most constrained.
+*/
+
+} // namespace ex43
+
+
+
+namespace ex44 {
+// The following program fails to compile because of an ambiguous call. Fix the concept definitions so that all
+// assertions succeed, preserving the intended meanings of the concepts and the existing overloads.
+
+template<typename T>
+concept Integer = std::integral<T>;
+
+template<typename T>
+concept SignedInteger = std::integral<T> && std::is_signed_v<T>;
+
+template<typename T>
+constexpr int classify(T) {
+    return 0;
+}
+
+template<Integer T>
+constexpr int classify(T) {
+    return 1;
+}
+
+template<SignedInteger T>
+constexpr int classify(T) {
+    return 2;
+}
+
+static_assert(Integer<int>);
+static_assert(Integer<unsigned>);
+static_assert(SignedInteger<int>);
+static_assert(!SignedInteger<unsigned>);
+static_assert(!SignedInteger<double>);
+
+static_assert(classify(3.14) == 0);
+static_assert(classify(42u) == 1);
+static_assert(classify(42) == 2);
+
+/*
+Would replacing both occurrences of std::is_integral_v<T> with std::integral<T> resolve the ambiguity? Why?
+- Yes.  Who knows.
+*/
+
+} // namespace ex44
+
+
+
+namespace ex45 {
+// We want to classify a device according to its capabilities.
+// The existing implementation works for devices that support only one operation, but produces an ambiguous call
+// for devices supporting both.  Extend the overload set to resolve the ambiguity while preserving the existing
+// overloads.
+
+template<typename T>
+concept Readable = requires(T& t) {
+    { t.read() } -> std::same_as<int>;
+};
+
+template<typename T>
+concept Writable = requires(T& t) {
+    { t.write(42) } -> std::same_as<void>;
+};
+
+template<typename T>
+constexpr int classify(const T&) {
+    return 0;
+}
+
+template<Readable T>
+constexpr int classify(const T&) {
+    return 1;
+}
+
+template<Writable T>
+constexpr int classify(const T&) {
+    return 2;
+}
+
+template<typename T>
+requires Readable<T> && Writable<T>
+constexpr int classify(const T&) {
+    return 3;
+}
+
+// Your addition here
+
+
+struct A {
+    int read();
+};
+
+struct B {
+    void write(int);
+};
+
+struct C {
+    int read();
+    void write(int);
+};
+
+struct D {};
+
+static_assert(classify(A{}) == 1);
+static_assert(classify(B{}) == 2);
+static_assert(classify(C{}) == 3);
+static_assert(classify(D{}) == 0);
+static_assert(classify(42) == 0);
+
+/*
+Would adding an overload constrained by Readable<T> || Writable<T> resolve the ambiguity? Why or why not?
+- No; that would compete with everything else
+*/
+
+} // namespace ex45
+
+
+
+namespace ex46 {
+// Implement a class template called NumberTraits containing a static constexpr member named kind.
+//  Use a primary template and constrained partial specializations to classify numeric types.
+
+template<typename T>
+concept SignedInteger = std::integral<T> && std::is_signed_v<T>;
+
+
+enum class Kind {
+    Other,
+    Integer,
+    SignedInteger,
+    FloatingPoint
+};
+
+
+template<typename T>
+struct NumberTraits {
+    static constexpr Kind kind {Kind::Other};
+};
+
+template<typename T>
+requires std::integral<T>
+struct NumberTraits<T> {
+    static constexpr Kind kind {Kind::Integer};
+};
+
+template<typename T>
+requires std::floating_point<T>
+struct NumberTraits<T> {
+    static constexpr Kind kind {Kind::FloatingPoint};
+};
+
+template<typename T>
+requires SignedInteger<T>
+struct NumberTraits<T> {
+    static constexpr Kind kind {Kind::SignedInteger};
+};
+
+
+static_assert(NumberTraits<int>::kind == Kind::SignedInteger);
+static_assert(NumberTraits<const long>::kind == Kind::SignedInteger);
+
+static_assert(NumberTraits<unsigned>::kind == Kind::Integer);
+static_assert(NumberTraits<bool>::kind == Kind::Integer);
+
+static_assert(NumberTraits<float>::kind == Kind::FloatingPoint);
+static_assert(NumberTraits<double>::kind == Kind::FloatingPoint);
+
+static_assert(NumberTraits<int*>::kind == Kind::Other);
+static_assert(NumberTraits<int&>::kind == Kind::Other);
+static_assert(NumberTraits<void>::kind == Kind::Other);
+
+/*
+Given that int satisfies both std::integral<int> and std::signed_integral<int>, why should the compiler prefer
+the signed integral specialization?
+- Because it is more constrained
+*/
+
+} // namespace ex46
+
+
+
+namespace ex47 {
+// Implement a class template called DeviceWrapper<T> that stores a device by value and exposes the following
+// operations whenever the underlying device supports them:
+// - read() returning exactly int.
+// - write(int) returning exactly void.
+// The wrapper itself must be instantiable even when neither operation is supported.
+
+template<typename U>
+concept SupportsReadInt = requires(U& u) {
+    { u.read() } -> std::same_as<int>;
+};
+
+template<typename U>
+concept SupportsWriteIntVoid = requires (U& u) {
+    { u.write(1) } -> std::same_as<void>;
+};
+
+template<typename T>
+class DeviceWrapper {
+    T device_ {};
+
+public:
+    DeviceWrapper()=default;  // device_ is a default-constructed T
+    DeviceWrapper(T device) : device_(std::move(device)) {
+        //...
+    }
+
+    constexpr int read() requires SupportsReadInt<T> {
+        return device_.read();
+    }
+    
+    constexpr void write(int i) requires SupportsWriteIntVoid<T> {
+        return device_.write(i);
+    }
+};
+
+
+struct Reader {
+    constexpr int read() { return 42; }
+};
+
+struct Writer {
+    constexpr void write(int) {}
+};
+
+struct Duplex {
+    int value{};
+
+    constexpr int read() { return value; }
+    constexpr void write(int n) { value = n; }
+};
+
+struct Unsupported {};
+
+struct WrongTypes {
+    double read();
+    bool write(int);
+};
+
+// Test infrastructure
+template<typename T>
+concept CanRead = requires(T& t) {
+    { t.read() } -> std::same_as<int>;
+};
+
+template<typename T>
+concept CanWrite = requires(T& t) {
+    { t.write(42) } -> std::same_as<void>;
+};
+
+static_assert(CanRead<DeviceWrapper<Reader>>);
+static_assert(!CanWrite<DeviceWrapper<Reader>>);
+
+static_assert(!CanRead<DeviceWrapper<Writer>>);
+static_assert(CanWrite<DeviceWrapper<Writer>>);
+
+static_assert(CanRead<DeviceWrapper<Duplex>>);
+static_assert(CanWrite<DeviceWrapper<Duplex>>);
+
+static_assert(!CanRead<DeviceWrapper<Unsupported>>);
+static_assert(!CanWrite<DeviceWrapper<Unsupported>>);
+
+static_assert(!CanRead<DeviceWrapper<WrongTypes>>);
+static_assert(!CanWrite<DeviceWrapper<WrongTypes>>);
+
+static_assert([] {
+    DeviceWrapper<Duplex> device{};
+    device.write(73);
+    return device.read() == 73;
+}());
+
+/*
+Why wouldn't putting a static_assert inside each member function's body be sufficient to satisfy these tests?
+- Because the concepts only verify that the member function exists and has the correct signature.  It does not attempt
+  to "run" or "instantiate" the body.
+*/
+
+} // namespace ex47
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
