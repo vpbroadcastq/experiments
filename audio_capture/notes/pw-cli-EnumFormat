@@ -1,0 +1,28 @@
+  Object: size 232, type Spa:Pod:Object:Param:Format (262147), id Spa:Enum:ParamId:EnumFormat (3)
+    Prop: key Spa:Pod:Object:Param:Format:mediaType (1), flags 00000000
+      Id 1        (Spa:Enum:MediaType:audio)
+    Prop: key Spa:Pod:Object:Param:Format:mediaSubtype (2), flags 00000000
+      Id 1        (Spa:Enum:MediaSubtype:raw)
+    Prop: key Spa:Pod:Object:Param:Format:Audio:format (65537), flags 00000000
+      Choice: type Spa:Enum:Choice:None, flags 00000000 24 4
+        Id 267      (Spa:Enum:AudioFormat:S32LE)
+        Id 267      (Spa:Enum:AudioFormat:S32LE)
+    Prop: key Spa:Pod:Object:Param:Format:Audio:rate (65539), flags 00000000
+      Choice: type Spa:Enum:Choice:Range, flags 00000000 28 4
+        Int 48000
+        Int 44100
+        Int 192000
+    Prop: key Spa:Pod:Object:Param:Format:Audio:channels (65540), flags 00000000
+      Int 10
+    Prop: key Spa:Pod:Object:Param:Format:Audio:position (65541), flags 00000000
+      Array: child.size 4, child.type Spa:Id
+        Id 4096     (Spa:Enum:AudioChannel:AUX0)
+        Id 4097     (Spa:Enum:AudioChannel:AUX1)
+        Id 4098     (Spa:Enum:AudioChannel:AUX2)
+        Id 4099     (Spa:Enum:AudioChannel:AUX3)
+        Id 4100     (Spa:Enum:AudioChannel:AUX4)
+        Id 4101     (Spa:Enum:AudioChannel:AUX5)
+        Id 4102     (Spa:Enum:AudioChannel:AUX6)
+        Id 4103     (Spa:Enum:AudioChannel:AUX7)
+        Id 4104     (Spa:Enum:AudioChannel:AUX8)
+        Id 4105     (Spa:Enum:AudioChannel:AUX9)

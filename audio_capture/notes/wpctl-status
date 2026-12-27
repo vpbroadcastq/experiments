@@ -1,0 +1,57 @@
+PipeWire 'pipewire-0' [1.6.12, ben@carbon, cookie:1147113206]
+ └─ Clients:
+        33. uresourced                          [1.6.12, ben@carbon, pid:2054]
+        34. WirePlumber                         [1.6.12, ben@carbon, pid:2064]
+        43. WirePlumber [client]                [1.6.12, ben@carbon, pid:2064]
+        62. kwin_wayland                        [1.6.12, ben@carbon, pid:2065]
+        79. pipewire                            [1.6.12, ben@carbon, pid:2666]
+        80. libcanberra                         [1.6.12, ben@carbon, pid:2070]
+        81. xdg-desktop-portal-kde              [1.6.12, ben@carbon, pid:2628]
+        82. plasmashell                         [1.6.12, ben@carbon, pid:2090]
+        83. xdg-desktop-portal                  [1.6.12, ben@carbon, pid:2538]
+        84.                                     [1.6.12, ben@carbon, pid:2070]
+        85. libcanberra                         [1.6.12, ben@carbon, pid:2090]
+        86.                                     [1.6.12, ben@carbon, pid:2090]
+       100. Brave input                         [1.6.12, ben@carbon, pid:422]
+       107. amarok                              [1.6.12, ben@carbon, pid:835839]
+       118. Brave                               [1.6.12, ben@carbon, pid:422]
+       132. wpctl                               [1.6.12, ben@carbon, pid:947784]
+
+Audio
+ ├─ Devices:
+ │      77. Radeon High Definition Audio Controller [alsa]
+ │     117. Scarlett 8i6 USB                    [alsa]
+ │     129. AD104 High Definition Audio Controller [alsa]
+ │  
+ ├─ Sinks:
+ │  *   56. Scarlett 8i6 USB Analog Surround 2.1 [vol: 1.00]
+ │      73. AD104 High Definition Audio Controller Digital Stereo (HDMI) [DELL U2722D] [vol: 0.93]
+ │  
+ ├─ Sources:
+ │  *   65. Scarlett 8i6 USB Multichannel       [vol: 1.00]
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+        63. Brave                                                       
+            115. output_FR       > Scarlett 8i6 USB:playback_FR	[active]
+            125. output_FL       > Scarlett 8i6 USB:playback_FL	[active]
+            131. output_LFE      > Scarlett 8i6 USB:playback_LFE	[active]
+        87. amarok                                                      
+             91. output_LFE      > Scarlett 8i6 USB:playback_LFE	[active]
+             92. output_FL       > Scarlett 8i6 USB:playback_FL	[active]
+            121. output_FR       > Scarlett 8i6 USB:playback_FR	[active]
+
+Video
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:

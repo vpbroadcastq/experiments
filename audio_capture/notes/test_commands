@@ -1,0 +1,16 @@
+`pw-record --rate=48000 --channels=10 --format=s32 --channel-map=AUX0,AUX1,AUX2,AUX3,AUX4,AUX5,AUX6,AUX7,AUX8,AUX9 test.wav`
+
+
+pw-cli info 65
+pw-cli enum-params 65 Format
+
+
+
+
+
+
+
+
+
+
+
