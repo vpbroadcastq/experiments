@@ -23,34 +23,28 @@
 }*/
 
 
-constexpr uint32_t Channels = 10;
+constexpr uint32_t Channels = 1;
 constexpr uint32_t SampleRate = 48000;
 
 pw_main_loop* loop = nullptr;
 pw_stream* stream = nullptr;
 
 void ProcessAudio(const float* samples, uint32_t frameCount) {
-    static std::array<float, Channels> peaks{};
+    float peak {};
     static uint32_t accumulatedFrames = 0;
 
     for (uint32_t frame = 0; frame < frameCount; ++frame) {
-        for (uint32_t ch = 0; ch < Channels; ++ch) {
-            const float sample = samples[frame * Channels + ch];
-            peaks[ch] = std::max(peaks[ch], std::abs(sample));
-        }
+        const float sample = samples[frame];
+        peak = std::max(peak, std::abs(sample));
     }
 
     accumulatedFrames += frameCount;
 
     // Update the display approximately 10 times per second.
     if (accumulatedFrames >= SampleRate / 10) {
-        std::printf("\r");
-        for (float peak : peaks) {
-            std::printf("%7.4f ", peak);
-        }
+        std::printf("\r%7.4f ", peak);
         std::fflush(stdout);
-
-        peaks.fill(0.0f);
+        peak = 0.0f;
         accumulatedFrames = 0;
     }
 }
@@ -98,6 +92,8 @@ int main() {
             PW_KEY_MEDIA_TYPE, "Audio",
             PW_KEY_MEDIA_CATEGORY, "Capture",
             PW_KEY_MEDIA_ROLE, "Music",
+            PW_KEY_STREAM_DONT_REMIX,
+            "true",
             nullptr
         ),
         &events,
@@ -119,6 +115,7 @@ int main() {
     format.format = SPA_AUDIO_FORMAT_F32;
     format.rate = SampleRate;
     format.channels = Channels;
+    format.position[0] = SPA_AUDIO_CHANNEL_AUX0;  // format.position[0] = SPA_AUDIO_CHANNEL_AUX1 For the second front input
 
     for (uint32_t i = 0; i < Channels; ++i) {
         format.position[i] = SPA_AUDIO_CHANNEL_AUX0 + i;
