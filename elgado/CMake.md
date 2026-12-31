@@ -65,7 +65,7 @@ expression in their own directory.
 
 ```cmake
 target_link_libraries(sdmk2 PRIVATE $<COMPILE_ONLY:hidapi::hidapi>)
-target_link_libraries(fakehidapi PRIVATE $<COMPILE_ONLY:hidapi::hidapi>)
+target_link_libraries(fakehidapi PUBLIC $<COMPILE_ONLY:hidapi::hidapi>)
 ```
 
 [`COMPILE_ONLY`](https://cmake.org/cmake/help/latest/manual/cmake-generator-expressions.7.html#genex:COMPILE_ONLY)
@@ -87,8 +87,18 @@ target_link_libraries(tests PRIVATE GTest::gtest sdmk2 fakehidapi)
 A new executable that calls the device API should follow one of these
 examples. If the linker reports an undefined `hid_*` symbol, check the
 executable's dependencies and whether the selected implementation defines
-that function. The fake currently supplies stubs. For example, its
-`hid_open()` returns a null pointer, so `sdmk2::open()` will report failure.
+that function. The fake exposes the compile requirements publicly because
+its [mock header](sdmk2/tests/fakehidapi/fakehidapi.h) uses HIDAPI types.
+
+## Using the mock
+
+Create a `fakehidapi::mock` before opening a device and assign callbacks
+for every HIDAPI call the test expects, including `hid_close`. Destroy the
+device before the mock. Calls without an active mock or a configured
+callback print the function name and abort the process.
+
+The mock is single-threaded. Create one instance per test.
+See the [hid_write test](sdmk2/tests/hid_write.cpp) for an example.
 
 ## Building with and without tests
 

@@ -18,5 +18,5 @@
 
 See [CMake.md](CMake.md) for how the demo and tests select their HIDAPI implementations.
 
-- [ ] Design the fake device behavior. Let tests queue input and feature
-  reports, capture writes, simulate failures and reset the fake between tests.
+- [ ] Use the scoped mock to test queued input and feature reports, short
+  writes and failures during multi-chunk uploads.
