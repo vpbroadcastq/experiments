@@ -14,9 +14,9 @@
 -- An HID read failure.
 -- A malformed input report.
 
+## Fake HIDAPI
 
+See [CMake.md](CMake.md) for how the demo and tests select their HIDAPI implementations.
 
-
-
-
-
+- [ ] Design the fake device behavior. Let tests queue input and feature
+  reports, capture writes, simulate failures and reset the fake between tests.

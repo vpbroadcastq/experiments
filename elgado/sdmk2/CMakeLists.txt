@@ -14,9 +14,8 @@ target_compile_features(sdmk2 PUBLIC cxx_std_26)
 #endif()
 
 
-find_package(hidapi REQUIRED)
-
-target_link_libraries(sdmk2 PRIVATE hidapi::hidapi)
+# Each executable supplies its own HIDAPI implementation.
+target_link_libraries(sdmk2 PRIVATE $<COMPILE_ONLY:hidapi::hidapi>)
 
 target_include_directories(sdmk2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 

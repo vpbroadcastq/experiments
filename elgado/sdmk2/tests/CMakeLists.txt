@@ -1,10 +1,11 @@
 
 include(GoogleTest)
+add_subdirectory(fakehidapi)
 
 add_executable(tests main.cpp wstr_to_utf8.cpp)
 
 find_package(GTest REQUIRED)
-target_link_libraries(tests PRIVATE GTest::gtest sdmk2)
+target_link_libraries(tests PRIVATE GTest::gtest sdmk2 fakehidapi)
 
 gtest_discover_tests(tests)
 
