@@ -13,7 +13,7 @@
 #include <vector>
 #include <thread>
 #include <chrono>
-#include <optional>
+#include <string_view>
 #include <variant>
 
 
@@ -35,6 +35,8 @@ public:
             wrong_device_type, // The path supplied to create() was opened by hid but it isn't an sdmk2
             hid_read_error, // hid_read fails
             hid_get_feature_report_error,
+            hid_set_nonblocking_error,
+            hid_send_feature_report_error,
 
             invalid_report_size,
             invalid_report_id,
@@ -44,8 +46,19 @@ public:
             invalid_image_width,
             invalid_image_h,
             invalid_jpeg_data,
+
+            no_data, // A nonblocking read had no pending input.
+            missing_device_info,
+            invalid_button_state,
+            invalid_key_index,
+            invalid_background_index,
+            invalid_brightness,
+            invalid_sleep_duration,
+            invalid_image_size,
+            hid_write_error,
         };
 
+        explicit error(category cat) noexcept : cat_(cat) {}
         error(category, std::string) noexcept;
         std::string_view info() const noexcept;
         category get_category() const noexcept;
@@ -65,8 +78,8 @@ public:
     sdmk2& operator=(sdmk2&&);
     ~sdmk2();
 
-    bool set_nonblocking_reads();
-    bool set_blocking_reads();
+    std::expected<void,sdmk2::error> set_nonblocking_reads();
+    std::expected<void,sdmk2::error> set_blocking_reads();
     std::expected<std::string,sdmk2::error> get_device_path();
     std::expected<std::string,sdmk2::error> get_manufacturer();
     std::expected<std::string,sdmk2::error> get_product_string();
@@ -95,6 +108,7 @@ public:
         uint8_t command_id() const;
         std::span<const uint8_t> payload() const;
     };
+    // A nonblocking read with no pending report returns error::category::no_data.
     std::expected<sdmk2::input_report,sdmk2::error> read();
 
 
@@ -119,7 +133,7 @@ public:
 
         // All known input reports are 15 bytes of data corresponding to the state of each button, but,
         // input_report can represent other (bigger) data.  
-        static std::optional<full_button_state> create(const input_report&);
+        static std::expected<full_button_state,sdmk2::error> create(const input_report&);
 
         int num_down() const;
         int num_up() const;
@@ -141,11 +155,11 @@ public:
         std::string ver {};
         uint32_t checksum {};
     };
-    std::optional<firmware_ver> get_firmware_ver_ld();
-    std::optional<firmware_ver> get_firmware_ver_ap2();
-    std::optional<std::string> get_serial_num();  // Duplicates get_serial_number();
-    std::optional<firmware_ver> get_firmware_ver_ap1();
-    std::optional<int32_t> get_sleep_mode_duration();
+    std::expected<firmware_ver,sdmk2::error> get_firmware_ver_ld();
+    std::expected<firmware_ver,sdmk2::error> get_firmware_ver_ap2();
+    std::expected<std::string,sdmk2::error> get_serial_num();  // Duplicates get_serial_number();
+    std::expected<firmware_ver,sdmk2::error> get_firmware_ver_ap1();
+    std::expected<int32_t,sdmk2::error> get_sleep_mode_duration();
 
     struct info {
         uint8_t nrows {};
@@ -160,21 +174,21 @@ public:
         uint8_t num_lcd_imgs {};
         uint8_t num_frames_demo {};
     };
-    std::optional<info> get_device_info();
+    std::expected<info,sdmk2::error> get_device_info();
     
     //
     // Setter feature reports
     //
-    bool show_logo();
+    std::expected<void,sdmk2::error> show_logo();
     struct color {
         uint8_t r {};
         uint8_t g {};
         uint8_t b {};
     };
-    bool fill_lcd(color);
-    bool fill_key(int, color);
-    bool set_backlight_brightness(int); // [0x00,0x64]
-    bool set_sleep_mode_duration(int32_t); // Duration in seconds (TODO:  std::chrono)
+    std::expected<void,sdmk2::error> fill_lcd(color);
+    std::expected<void,sdmk2::error> fill_key(int, color);
+    std::expected<void,sdmk2::error> set_backlight_brightness(int); // [0x00,0x64]
+    std::expected<void,sdmk2::error> set_sleep_mode_duration(int32_t); // Duration in seconds (TODO:  std::chrono)
 
     //
     // Output reports. Pass the complete JPEG, already rotated 180 degrees.
@@ -183,8 +197,8 @@ public:
         std::vector<uint8_t> data_;
         explicit button_jpeg(std::vector<uint8_t>&& data);
     public:
-        static std::optional<button_jpeg> create(const std::filesystem::path& path);
-        static std::optional<button_jpeg> create(std::vector<uint8_t> data);
+        static std::expected<button_jpeg,sdmk2::error> create(const std::filesystem::path& path);
+        static std::expected<button_jpeg,sdmk2::error> create(std::vector<uint8_t> data);
 
         button_jpeg(const button_jpeg&)=default;
         button_jpeg& operator=(const button_jpeg&)=default;
@@ -195,17 +209,17 @@ public:
         std::vector<uint8_t> data_;
         explicit full_screen_jpeg(std::vector<uint8_t>&& data);
     public:
-        static std::optional<full_screen_jpeg> create(const std::filesystem::path& path);
-        static std::optional<full_screen_jpeg> create(std::vector<uint8_t> data);
+        static std::expected<full_screen_jpeg,sdmk2::error> create(const std::filesystem::path& path);
+        static std::expected<full_screen_jpeg,sdmk2::error> create(std::vector<uint8_t> data);
 
         full_screen_jpeg(const full_screen_jpeg&)=default;
         full_screen_jpeg& operator=(const full_screen_jpeg&)=default;
         std::span<const uint8_t> data() const;
     };
 
-    bool set_full_screen_image(const full_screen_jpeg& image); // 480 x 272
-    bool set_key_image(int k, const button_jpeg& image); // 72 x 72
-    bool set_background(int index, std::span<uint8_t> image);
+    std::expected<void,sdmk2::error> set_full_screen_image(const full_screen_jpeg& image); // 480 x 272
+    std::expected<void,sdmk2::error> set_key_image(int k, const button_jpeg& image); // 72 x 72
+    std::expected<void,sdmk2::error> set_background(int index, std::span<uint8_t> image);
 
 
 private:

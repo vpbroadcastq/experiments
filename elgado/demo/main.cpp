@@ -14,11 +14,11 @@
 int main(int argc, char* argv[]) {
     std::expected<sdmk2,sdmk2::error> sd = sdmk2::open();
     if (!sd) {
-        std::println(":(");
+        std::println("Failed to open device: {}", sd.error().info());
         return 1;
     }
 
-    bool nonblocking = sd->set_nonblocking_reads();
+    std::expected<void,sdmk2::error> nonblocking = sd->set_nonblocking_reads();
     if (!nonblocking) {
         std::println("Failed to set nonblocking reads!");
         return 1;
@@ -44,32 +44,32 @@ int main(int argc, char* argv[]) {
         std::println("Serial Number String: {}", *serial_number);
     }
 
-    std::optional<sdmk2::firmware_ver> firmware_ld = sd->get_firmware_ver_ld();
+    std::expected<sdmk2::firmware_ver,sdmk2::error> firmware_ld = sd->get_firmware_ver_ld();
     if (firmware_ld) {
         std::println("Firmware version LD:  {} : {}", firmware_ld->checksum, firmware_ld->ver);
     }
 
-    std::optional<sdmk2::firmware_ver> firmware_ap2 = sd->get_firmware_ver_ap2();
+    std::expected<sdmk2::firmware_ver,sdmk2::error> firmware_ap2 = sd->get_firmware_ver_ap2();
     if (firmware_ap2) {
         std::println("Firmware version AP2:  {} : {}", firmware_ap2->checksum, firmware_ap2->ver);
     }
 
-    std::optional<sdmk2::firmware_ver> firmware_ap1 = sd->get_firmware_ver_ap1();
+    std::expected<sdmk2::firmware_ver,sdmk2::error> firmware_ap1 = sd->get_firmware_ver_ap1();
     if (firmware_ap1) {
         std::println("Firmware version AP1:  {} : {}", firmware_ap1->checksum, firmware_ap1->ver);
     }
 
-    std::optional<std::string> sn = sd->get_serial_num();
+    std::expected<std::string,sdmk2::error> sn = sd->get_serial_num();
     if (sn) {
         std::println("Serial number:  {}", *sn);
     }
 
-    std::optional<int32_t> sleep_dur = sd->get_sleep_mode_duration();
+    std::expected<int32_t,sdmk2::error> sleep_dur = sd->get_sleep_mode_duration();
     if (sleep_dur) {
         std::println("Sleep mode duration:  {}", *sleep_dur);
     }
 
-    std::optional<sdmk2::info> device_info = sd->get_device_info();
+    std::expected<sdmk2::info,sdmk2::error> device_info = sd->get_device_info();
     if (device_info) {
         std::println("Device info:");
         std::println("  Rows: {}", device_info->nrows);
@@ -87,21 +87,21 @@ int main(int argc, char* argv[]) {
 
     std::println("Setting full lcd to color = red...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    bool set_lcd = sd->fill_lcd(sdmk2::color{.r=255, .g=0, .b=0});
+    std::expected<void,sdmk2::error> set_lcd = sd->fill_lcd(sdmk2::color{.r=255, .g=0, .b=0});
     if (!set_lcd) {
         std::println("Failed to fill_lcd()");
     }
 
     std::println("Setting first key to color = green...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    bool set_key_color = sd->fill_key(0, sdmk2::color{.r=0, .g=255, .b=0});
+    std::expected<void,sdmk2::error> set_key_color = sd->fill_key(0, sdmk2::color{.r=0, .g=255, .b=0});
     if (!set_key_color) {
         std::println("Failed to fill_key()");
     }
 
     std::println("Setting first key image...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
-    std::optional<sdmk2::button_jpeg> image = sdmk2::button_jpeg::create("/home/ben/personal/dev/experiments/elgado/resources/sweden.jpg");
+    std::expected<sdmk2::button_jpeg,sdmk2::error> image = sdmk2::button_jpeg::create("/home/ben/personal/dev/experiments/elgado/resources/sweden.jpg");
     if (!image) {
         std::println("Couldn't load a valid 72x72 JPEG");
     } else if (!sd->set_key_image(0,*image)) {
@@ -110,7 +110,7 @@ int main(int argc, char* argv[]) {
 
     std::println("Now resetting the screen...");
     std::this_thread::sleep_for(std::chrono::seconds(3));
-    bool show_logo = sd->show_logo();
+    std::expected<void,sdmk2::error> show_logo = sd->show_logo();
     if (!show_logo) {
         std::println("Failed to show_logo()");
     }
@@ -133,15 +133,23 @@ int main(int argc, char* argv[]) {
             }
             last_key=k;
             sdmk2::color c {.r=rcolor(re), .g=rcolor(re), .b=rcolor(re)};
-            bool set_key = sd->fill_key(k,c);
+            std::expected<void,sdmk2::error> set_key = sd->fill_key(k,c);
             if (!set_key) {
-                std::println("Failed to fill_lcd()");
-                break;
+                std::println("Failed to fill key: {}", set_key.error().info());
+                return 1;
             }
 
             std::expected<sdmk2::input_report,sdmk2::error> report = sd->read();
             if (!report) {
-                continue;
+                if (report.error().get_category() == sdmk2::error::category::no_data) {
+                    continue;
+                }
+                if (report.error().info().empty()) {
+                    std::println("Failed to read input report.");
+                } else {
+                    std::println("Failed to read input report: {}", report.error().info());
+                }
+                return 1;
             }
 
             std::string payload_bytes{};
@@ -149,7 +157,7 @@ int main(int argc, char* argv[]) {
             std::println("Msg:  ReportId={}, CommandId={}, PayloadLen={}, Data={}",
                 report->report_id(), report->command_id(), report->payload().size(), payload_bytes);
 
-            std::optional<sdmk2::full_button_state> btn_state = sdmk2::full_button_state::create(*report);
+            std::expected<sdmk2::full_button_state,sdmk2::error> btn_state = sdmk2::full_button_state::create(*report);
             if (!btn_state) {
                 std::println("\tCouldn't read button state!");
                 continue;
@@ -163,7 +171,7 @@ int main(int argc, char* argv[]) {
                 std::format_to(std::back_insert_iterator(btns_down_list), "{}, ",i);
                 sdmk2::color green {.r=0, .g=255, .b=0};
                 if (!sd->fill_key(i,green)) {
-                    std::println("\tFailed to fill_lcd()");
+                    std::println("\tFailed to fill_key()");
                     break;
                 }
             }

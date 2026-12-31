@@ -2,6 +2,7 @@
 #include "utils.h"
 #include <algorithm>
 #include <expected>
+#include <optional>
 #include <bit>
 #include <cstdint>
 #include <span>
@@ -14,18 +15,23 @@
 #include <vector>
 #include <thread>
 #include <chrono>
-#include <cstring>
-#include <cwchar>
-#include <optional>
 #include <utility>
 #include <limits>
 #include <hidapi/hidapi.h>
 
 
-static std::string get_last_hid_error() {
-    std::wstring_view wsv {hid_error(nullptr), std::wcslen(hid_error(nullptr))};
-    return wstr_to_utf8(wsv);
-};
+static std::unexpected<sdmk2::error> hid_failure(sdmk2::error::category cat, hid_device* device) {
+    const wchar_t* message {nullptr};
+    if (cat == sdmk2::error::category::hid_read_error) {
+        message = hid_read_error(device);
+    } else {
+        message = hid_error(device);
+    }
+    if (!message) {
+        return std::unexpected(sdmk2::error(cat));
+    }
+    return std::unexpected(sdmk2::error(cat, wstr_to_utf8(message)));
+}
 
 struct impl {
     hid_device* h {nullptr};
@@ -57,7 +63,7 @@ struct impl {
     static constexpr uint8_t output_report_id {0x02};
     static constexpr int output_report_max_length {1024};
     static constexpr int output_report_header_length {8};
-    bool write_image(output_report command, uint8_t index, std::span<const uint8_t> image);
+    std::expected<void,sdmk2::error> write_image(output_report command, uint8_t index, std::span<const uint8_t> image);
 
     // Input reports always have this report id and this command id
     static constexpr int max_input_report_sz {512};
@@ -68,6 +74,7 @@ struct impl {
     // but you're expected to padd with 0's up to 32.  Both hid_get_feature_report and
     // hid_Set_feature_report are expected to read this many bytes.
     static constexpr int feature_report_max_length {32};
+    std::expected<void,sdmk2::error> send_feature_report(const std::array<uint8_t,feature_report_max_length>& data);
 
     // There are three getter feature reports for firmware version (LD, AP1, AP2).  All these reports
     // are expected to return with the same "data length" of 12.  This corresponds to a 4 byte
@@ -84,14 +91,12 @@ struct impl {
 };
 
 // TODO:  Should this be a method on impl or should it be a private method on sdmk2?
-bool impl::write_image(impl::output_report cmd, uint8_t index, std::span<const uint8_t> image) {
+std::expected<void,sdmk2::error> impl::write_image(impl::output_report cmd, uint8_t index, std::span<const uint8_t> image) {
     constexpr size_t chunk_capacity = output_report_max_length - output_report_header_length;
     constexpr size_t max_number_chunk_idxs = std::numeric_limits<uint16_t>::max()+1;
     // Chunk indices are zero-based and occupy two bytes.
     if (image.empty() || image.size() > (max_number_chunk_idxs*chunk_capacity)) {
-        // If image.empty() the loop would be skipped but the method would return true.  Want
-        // to return false for an empty image.
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_image_size));
     }
     
     std::size_t curr_chunk_index {0};
@@ -121,13 +126,28 @@ bool impl::write_image(impl::output_report cmd, uint8_t index, std::span<const u
         std::ranges::copy(image.first(curr_chunk_size), data.begin()+output_report_header_length);
 
         int result = hid_write(h, data.data(), data.size());
+        if (result < 0) {
+            return hid_failure(sdmk2::error::category::hid_write_error, h);
+        }
         if (result != output_report_max_length) {
-            return false;
+            return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
         }
         image = image.subspan(curr_chunk_size);
         ++curr_chunk_index;
     }
-    return true;
+    return {};
+}
+
+
+std::expected<void,sdmk2::error> impl::send_feature_report(const std::array<uint8_t,feature_report_max_length>& data) {
+    int count = hid_send_feature_report(h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_send_feature_report_error, h);
+    }
+    if (count != feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
+    }
+    return {};
 }
 
 
@@ -155,18 +175,18 @@ sdmk2::error::category sdmk2::error::get_category() const noexcept {
 // Although create() is called only by sdmk2::read(), it is public, and so has to validate its input
 std::expected<sdmk2::input_report,sdmk2::error> sdmk2::input_report::create(std::vector<uint8_t> v) {
     if (v.size() < 4) {
-        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size,{}));
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
     uint16_t payload_len = v[2] + ((v[3])<<8);  // uint16 LE
     if (v.size()-4 < payload_len || payload_len+4 > static_cast<int>(impl::max_input_report_sz)) {
-        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size,{}));
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
     if (v[0] != impl::input_report_report_id) {
-        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_id,{}));
-     }
-     if (v[1] != impl::input_report_command_id) {
-        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_command_id,{}));
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_id));
+    }
+    if (v[1] != impl::input_report_command_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_command_id));
     }
     
     v.resize(payload_len+4);
@@ -248,19 +268,25 @@ sdmk2::button_jpeg::button_jpeg(std::vector<uint8_t>&& data) : data_(std::move(d
 }
 
 
-std::optional<sdmk2::button_jpeg> sdmk2::button_jpeg::create(const std::filesystem::path& path) {
+std::expected<sdmk2::button_jpeg,sdmk2::error> sdmk2::button_jpeg::create(const std::filesystem::path& path) {
     std::optional<std::vector<uint8_t>> bytes = read_file(path);
     if (!bytes) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::file_read_error, path.string()));
     }
     return create(std::move(*bytes));
 }
 
 
-std::optional<sdmk2::button_jpeg> sdmk2::button_jpeg::create(std::vector<uint8_t> data) {
+std::expected<sdmk2::button_jpeg,sdmk2::error> sdmk2::button_jpeg::create(std::vector<uint8_t> data) {
     is_jpeg_result result = is_valid_jpeg(data);
-    if (!result.is_valid || result.dimensions.width != 72 || result.dimensions.height != 72) {
-        return {};
+    if (!result.is_valid) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_jpeg_data));
+    }
+    if (result.dimensions.width != 72) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_image_width));
+    }
+    if (result.dimensions.height != 72) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_image_h));
     }
     return button_jpeg(std::move(data));
 }
@@ -277,19 +303,25 @@ std::span<const uint8_t> sdmk2::button_jpeg::data() const {
 sdmk2::full_screen_jpeg::full_screen_jpeg(std::vector<uint8_t>&& data) : data_(std::move(data)) {}
 
 
-std::optional<sdmk2::full_screen_jpeg> sdmk2::full_screen_jpeg::create(const std::filesystem::path& path) {
+std::expected<sdmk2::full_screen_jpeg,sdmk2::error> sdmk2::full_screen_jpeg::create(const std::filesystem::path& path) {
     std::optional<std::vector<uint8_t>> bytes = read_file(path);
     if (!bytes) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::file_read_error, path.string()));
     }
     return create(std::move(*bytes));
 }
 
 
-std::optional<sdmk2::full_screen_jpeg> sdmk2::full_screen_jpeg::create(std::vector<uint8_t> data) {
+std::expected<sdmk2::full_screen_jpeg,sdmk2::error> sdmk2::full_screen_jpeg::create(std::vector<uint8_t> data) {
     is_jpeg_result result = is_valid_jpeg(data);
-    if (!result.is_valid || result.dimensions.width != 480 || result.dimensions.height != 272) {
-        return {};
+    if (!result.is_valid) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_jpeg_data));
+    }
+    if (result.dimensions.width != 480) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_image_width));
+    }
+    if (result.dimensions.height != 272) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_image_h));
     }
     return full_screen_jpeg(std::move(data));
 }
@@ -305,7 +337,7 @@ std::span<const uint8_t> sdmk2::full_screen_jpeg::data() const {
 //
 std::expected<sdmk2,sdmk2::error> sdmk2::open() {
     if (hid_init() != 0) {
-        return std::unexpected(sdmk2::error(error::category::hid_init_error, get_last_hid_error()));
+        return hid_failure(sdmk2::error::category::hid_init_error, nullptr);
     }
 
     // newing impl before hid_open to avoid leaking the handle if new throws
@@ -314,7 +346,7 @@ std::expected<sdmk2,sdmk2::error> sdmk2::open() {
     result.p_ = p;
     p->h = hid_open(impl::vendor_id, impl::product_id, nullptr);
     if (!p->h) {
-        return std::unexpected(sdmk2::error(error::category::hid_open_error, get_last_hid_error()));
+        return hid_failure(sdmk2::error::category::hid_open_error, nullptr);
     }
     return result;
 }
@@ -322,7 +354,7 @@ std::expected<sdmk2,sdmk2::error> sdmk2::open() {
 
 std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::string& path) {
     if (hid_init() != 0) {
-        return std::unexpected(sdmk2::error(error::category::hid_init_error, get_last_hid_error()));
+        return hid_failure(sdmk2::error::category::hid_init_error, nullptr);
     }
 
     // newing impl before hid_open to avoid leaking the handle if new throws
@@ -331,18 +363,17 @@ std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::string& path) {
     result.p_ = p;
     p->h = hid_open_path(path.c_str());
     if (!p->h) {
-        return std::unexpected(sdmk2::error(error::category::hid_open_error, get_last_hid_error()));
+        return hid_failure(sdmk2::error::category::hid_open_error, nullptr);
     }
 
-    // result owns the handle and will hid_close it on eithr of the failure paths below
+    // result owns the handle and will close it on either failure path below.
     p->info = hid_get_device_info(p->h);
     if (!p->info) {
-        return std::unexpected(sdmk2::error(error::category::hid_get_info_error, get_last_hid_error()));
-     }
-     // /dev/hidrawX paths can change; make sure.  Make sure this is actually an sdmk2
-     if (p->info->vendor_id != impl::vendor_id || p->info->product_id != impl::product_id) {
-        // result owns the handle and will hid_close it here
-        return std::unexpected(sdmk2::error(error::category::wrong_device_type, get_last_hid_error()));
+        return hid_failure(sdmk2::error::category::hid_get_info_error, p->h);
+    }
+    // A /dev/hidrawX path may have been reassigned to another device.
+    if (p->info->vendor_id != impl::vendor_id || p->info->product_id != impl::product_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::wrong_device_type));
     }
     return result;
 }
@@ -389,131 +420,130 @@ sdmk2::~sdmk2() {
 }
 
 
-bool sdmk2::set_nonblocking_reads() {
+std::expected<void,sdmk2::error> sdmk2::set_nonblocking_reads() {
     if (!p_) {
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
-
     impl* p = static_cast<impl*>(p_);
-    int result = hid_set_nonblocking(p->h, 1);
-    return result == 0;
+    if (hid_set_nonblocking(p->h, 1) != 0) {
+        return hid_failure(sdmk2::error::category::hid_set_nonblocking_error, p->h);
+    }
+    return {};
 }
 
 
-bool sdmk2::set_blocking_reads() {
+std::expected<void,sdmk2::error> sdmk2::set_blocking_reads() {
     if (!p_) {
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
-
     impl* p = static_cast<impl*>(p_);
-    int result = hid_set_nonblocking(p->h, 0);
-    return result == 0;
+    if (hid_set_nonblocking(p->h, 0) != 0) {
+        return hid_failure(sdmk2::error::category::hid_set_nonblocking_error, p->h);
+    }
+    return {};
+}
+
+
+static std::expected<const hid_device_info*,sdmk2::error> get_hid_info(impl* p) {
+    if (!p) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
+    }
+    if (!p->info) {
+        p->info = hid_get_device_info(p->h);
+        if (!p->info) {
+            return hid_failure(sdmk2::error::category::hid_get_info_error, p->h);
+        }
+    }
+    return p->info;
 }
 
 
 std::expected<std::string,sdmk2::error> sdmk2::get_device_path() {
-    if (!p_) {
-        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
+    std::expected<const hid_device_info*,sdmk2::error> info = get_hid_info(static_cast<impl*>(p_));
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
     }
-
-    impl* p = static_cast<impl*>(p_);
-    if (!p->info) {
-        p->info = hid_get_device_info(p->h);
+    if (!(*info)->path) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::missing_device_info));
     }
-
-    if (!p->info || !p->info->path) {
-        return {};
-    }
-    return p->info->path;
+    return (*info)->path;
 }
 
 
 std::expected<std::string,sdmk2::error> sdmk2::get_manufacturer() {
-    if (!p_) {
-        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
+    std::expected<const hid_device_info*,sdmk2::error> info = get_hid_info(static_cast<impl*>(p_));
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
     }
-
-    impl* p = static_cast<impl*>(p_);
-    if (!p->info) {
-        p->info = hid_get_device_info(p->h);
+    if (!(*info)->manufacturer_string) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::missing_device_info));
     }
-
-    if (!p->info || !p->info->manufacturer_string) {
-        return {};
-    }
-    return wstr_to_utf8(p->info->manufacturer_string);
+    return wstr_to_utf8((*info)->manufacturer_string);
 }
 
 
 std::expected<std::string,sdmk2::error> sdmk2::get_product_string() {
-    if (!p_) {
-        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
+    std::expected<const hid_device_info*,sdmk2::error> info = get_hid_info(static_cast<impl*>(p_));
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
     }
-
-    impl* p = static_cast<impl*>(p_);
-    if (!p->info) {
-        p->info = hid_get_device_info(p->h);
+    if (!(*info)->product_string) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::missing_device_info));
     }
-
-    if (!p->info || !p->info->product_string) {
-        return {};
-    }
-    return wstr_to_utf8(p->info->product_string);
+    return wstr_to_utf8((*info)->product_string);
 }
 
 
 std::expected<std::string,sdmk2::error> sdmk2::get_serial_number() {
-    if (!p_) {
-        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
+    std::expected<const hid_device_info*,sdmk2::error> info = get_hid_info(static_cast<impl*>(p_));
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
     }
-
-    impl* p = static_cast<impl*>(p_);
-    if (!p->info) {
-        p->info = hid_get_device_info(p->h);
+    if (!(*info)->serial_number) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::missing_device_info));
     }
-
-    if (!p->info || !p->info->serial_number) {
-        return {};
-    }
-    return wstr_to_utf8(p->info->serial_number);
+    return wstr_to_utf8((*info)->serial_number);
 }
+
 
 std::expected<sdmk2::input_report,sdmk2::error> sdmk2::read() {
     if (!p_) {
-        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
     std::vector<uint8_t> data {};
     data.resize(impl::max_input_report_sz);
     int res = hid_read(p->h, reinterpret_cast<unsigned char*>(data.data()), data.size());
-    if (res == -1 || res == 0) {
-        return std::unexpected(sdmk2::error(error::category::hid_read_error, get_last_hid_error()));
+    if (res < 0) {
+        return hid_failure(sdmk2::error::category::hid_read_error, p->h);
+    }
+    if (res == 0) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::no_data));
     }
     data.resize(res);
     return sdmk2::input_report::create(std::move(data));
 }
 
 
-std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
+std::expected<sdmk2::firmware_ver,sdmk2::error> sdmk2::get_firmware_ver_ld() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ld);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
+    }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
-    uint8_t data_len = data[1];
-    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
-        return {};
+    if (data[1] != impl::getter_feature_report_firmware_ver_data_len) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
@@ -522,25 +552,24 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ld() {
 }
 
 
-std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
+std::expected<sdmk2::firmware_ver,sdmk2::error> sdmk2::get_firmware_ver_ap2() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap2);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
+    }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
-    uint8_t data_len = data[1];
-    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
-        return {};
+    if (data[1] != impl::getter_feature_report_firmware_ver_data_len) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
@@ -549,25 +578,24 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap2() {
 }
 
 
-std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
+std::expected<sdmk2::firmware_ver,sdmk2::error> sdmk2::get_firmware_ver_ap1() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::firmware_ver_ap1);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
+    }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
-    uint8_t data_len = data[1];
-    if (data_len != impl::getter_feature_report_firmware_ver_data_len) {
-        return {};
+    if (data[1] != impl::getter_feature_report_firmware_ver_data_len) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
     sdmk2::firmware_ver result {};
     result.checksum = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
@@ -576,54 +604,49 @@ std::optional<sdmk2::firmware_ver> sdmk2::get_firmware_ver_ap1() {
 }
 
 
-std::optional<std::string> sdmk2::get_serial_num() {
+std::expected<std::string,sdmk2::error> sdmk2::get_serial_num() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::serial_num);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
     }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
+    }
+
     uint8_t len = data[1];
-    if (len != impl::serial_num_len_1 && len != impl::serial_num_len_2) {
-        return {};
+    if ((len != impl::serial_num_len_1 && len != impl::serial_num_len_2) || len + 2u > data.size()) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
-    if (len+2 > data.size()) {  // +2:  First byte is the feature flag, second is the length field
-        return {};
-    }
-
-    char* pdata = reinterpret_cast<char*>(data.data());
-    return std::string(pdata+2,pdata+2+len);
+    return std::string(data.data()+2, data.data()+2+len);
 }
 
 
 // TODO:  Units are seconds
-std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
+std::expected<int32_t,sdmk2::error> sdmk2::get_sleep_mode_duration() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::sleep_mode_duration);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
+    }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
-    uint8_t len = data[1]; // Expect 4 since the payload is an int32
-    if (len != 4) {
-        return {};
+    if (data[1] != 4) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
     int32_t duration = data[2] + (data[3]<<8) + (data[4]<<16) + (data[5]<<24);
@@ -631,20 +654,20 @@ std::optional<int32_t> sdmk2::get_sleep_mode_duration() {
 }
 
 
-std::optional<sdmk2::info> sdmk2::get_device_info() {
+std::expected<sdmk2::info,sdmk2::error> sdmk2::get_device_info() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
-
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = static_cast<uint8_t>(impl::get_feature::unit_info);
-
-    int get_result = hid_get_feature_report(p->h, data.data(), data.size());
-    if (get_result != impl::feature_report_max_length) { // -1 for error but also i expect these messages to always be 32 bytes
-        return {};
+    int count = hid_get_feature_report(p->h, data.data(), data.size());
+    if (count < 0) {
+        return hid_failure(sdmk2::error::category::hid_get_feature_report_error, p->h);
+    }
+    if (count != impl::feature_report_max_length) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
     sdmk2::info result {
@@ -665,131 +688,122 @@ std::optional<sdmk2::info> sdmk2::get_device_info() {
 }
 
 
-bool sdmk2::show_logo() {
+std::expected<void,sdmk2::error> sdmk2::show_logo() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::show_logo);
-    int result = hid_send_feature_report(p->h, data.data(), data.size());
-    
-    return result == impl::feature_report_max_length;
+    return p->send_feature_report(data);
 }
 
 
-bool sdmk2::fill_lcd(sdmk2::color c) {
+std::expected<void,sdmk2::error> sdmk2::fill_lcd(sdmk2::color c) {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::fill_lcd);
     data[2] = c.r;
     data[3] = c.g;
     data[4] = c.b;
-    int result = hid_send_feature_report(p->h, data.data(), data.size());
-    
-    return result == impl::feature_report_max_length;
+    return p->send_feature_report(data);
 }
 
 
-bool sdmk2::fill_key(int k, sdmk2::color c) {
+std::expected<void,sdmk2::error> sdmk2::fill_key(int k, sdmk2::color c) {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     if (k<0 || k>14) {
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_key_index));
     }
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::fill_key);
     data[2] = static_cast<uint8_t>(k);
     data[3] = c.r;
     data[4] = c.g;
     data[5] = c.b;
-    int result = hid_send_feature_report(p->h, data.data(), data.size());
-    
-    return result == impl::feature_report_max_length;
+    return p->send_feature_report(data);
 }
 
 
-bool sdmk2::set_backlight_brightness(int b) {
+std::expected<void,sdmk2::error> sdmk2::set_backlight_brightness(int b) {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     if (b<0 || b>0x64) {  // 0x64==100
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_brightness));
     }
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::backlight_brightness);
     data[2] = static_cast<uint8_t>(b);
-    int result = hid_send_feature_report(p->h, data.data(), data.size());
-    
-    return result == impl::feature_report_max_length;
+    return p->send_feature_report(data);
 }
 
 
-bool sdmk2::set_sleep_mode_duration(int32_t seconds) {
+std::expected<void,sdmk2::error> sdmk2::set_sleep_mode_duration(int32_t seconds) {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
 
     if (seconds<0) {
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sleep_duration));
     }
     impl* p = static_cast<impl*>(p_);
     std::array<uint8_t,impl::feature_report_max_length> data {};
-    data.fill(0);
     data[0] = impl::setter_feature_report_id;
     data[1] = static_cast<uint8_t>(impl::set_feature::sleep_mode_duration);
     data[2] = seconds & (0x00'00'00'FFu);
     data[3] = (seconds & (0x00'00'FF'00u))>>8;
     data[4] = (seconds & (0x00'FF'00'00u))>>16;
     data[5] = (seconds & (0xFF'00'00'00u))>>24;
-    int result = hid_send_feature_report(p->h, data.data(), data.size());
-    
-    return result == impl::feature_report_max_length;
+    return p->send_feature_report(data);
 }
 
 
 //
 // Output reports
 //
-bool sdmk2::set_full_screen_image(const full_screen_jpeg& image) {
+std::expected<void,sdmk2::error> sdmk2::set_full_screen_image(const full_screen_jpeg& image) {
     if (!p_) {
-        return false;
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
     impl* p = static_cast<impl*>(p_);
     return p->write_image(impl::output_report::update_full_screen_image, 0, image.data());
 }
 
 
-bool sdmk2::set_key_image(int k, const button_jpeg& image) {
-    if (!p_ || k<0 || k>14) {
-        return false;
+std::expected<void,sdmk2::error> sdmk2::set_key_image(int k, const button_jpeg& image) {
+    if (!p_) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
+    }
+    if (k<0 || k>14) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_key_index));
     }
     impl* p = static_cast<impl*>(p_);
     return p->write_image(impl::output_report::update_key_image, static_cast<uint8_t>(k), image.data());
 }
 
 
-bool sdmk2::set_background(int index, std::span<uint8_t> image) {
-    if (!p_ || index<0 || index>0xFF) {
-        return false;
+std::expected<void,sdmk2::error> sdmk2::set_background(int index, std::span<uint8_t> image) {
+    if (!p_) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
+    }
+    if (index<0 || index>0xFF) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_background_index));
     }
     impl* p = static_cast<impl*>(p_);
     return p->write_image(impl::output_report::update_background, static_cast<uint8_t>(index), image);
@@ -815,12 +829,16 @@ bool sdmk2::full_button_state::is_up(uint16_t state, int btn_num) {
     return !static_cast<bool>(state & btn);
 }
 
-std::optional<sdmk2::full_button_state> sdmk2::full_button_state::create(const input_report& r) {
+std::expected<sdmk2::full_button_state,sdmk2::error> sdmk2::full_button_state::create(const input_report& r) {
     std::span<const uint8_t> payload = r.payload();
-    if (r.report_id() != impl::input_report_report_id
-            || r.command_id() != impl::input_report_command_id
-            || r.payload().size() != 15) {
-        return {};
+    if (r.report_id() != impl::input_report_report_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_id));
+    }
+    if (r.command_id() != impl::input_report_command_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_command_id));
+    }
+    if (payload.size() != 15) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size));
     }
 
     sdmk2::full_button_state bs {};
@@ -831,7 +849,7 @@ std::optional<sdmk2::full_button_state> sdmk2::full_button_state::create(const i
         } else if (btn != 0) {
             // The only documented valid values are 1 (down) or 0 (up).  Treat anything else as corrupted
             // and bail.
-            return {};
+            return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_button_state));
         }
     }
     return bs;
