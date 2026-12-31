@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <expected>
 #include <string>
 #include <cstdint>
 #include <filesystem>
@@ -21,8 +22,44 @@ class sdmk2 {
     void* p_ {};
 
 public:
-    static std::optional<sdmk2> open();
-    static std::optional<sdmk2> open(const std::string& path);
+    class error {
+    public:
+        enum class category {
+            // Indicates an sdmk2 object that does not represent an underlying physical device.  
+            // Possibly it was not successfully initialized, or was moved-from.
+            invalid_sdmk2_object,
+
+            hid_init_error,
+            hid_open_error,
+            hid_get_info_error, // hid_get_device_info fails
+            wrong_device_type, // The path supplied to create() was opened by hid but it isn't an sdmk2
+            hid_read_error, // hid_read fails
+            hid_get_feature_report_error,
+
+            invalid_report_size,
+            invalid_report_id,
+            invalid_command_id,
+
+            file_read_error,
+            invalid_image_width,
+            invalid_image_h,
+            invalid_jpeg_data,
+        };
+
+        error(category, std::string) noexcept;
+        std::string_view info() const noexcept;
+        category get_category() const noexcept;
+
+    private:
+        error()=delete;
+
+        category cat_ {};
+        std::string info_;
+    };
+
+
+    static std::expected<sdmk2,sdmk2::error> open();
+    static std::expected<sdmk2,sdmk2::error> open(const std::string& path);
 
     sdmk2(sdmk2&&);
     sdmk2& operator=(sdmk2&&);
@@ -30,10 +67,10 @@ public:
 
     bool set_nonblocking_reads();
     bool set_blocking_reads();
-    std::optional<std::string> get_device_path();
-    std::optional<std::string> get_manufacturer();
-    std::optional<std::string> get_product_string();
-    std::optional<std::string> get_serial_number();
+    std::expected<std::string,sdmk2::error> get_device_path();
+    std::expected<std::string,sdmk2::error> get_manufacturer();
+    std::expected<std::string,sdmk2::error> get_product_string();
+    std::expected<std::string,sdmk2::error> get_serial_number();
 
     // Read input report
     class input_report {
@@ -46,7 +83,7 @@ public:
         input_report(std::span<uint8_t>);
         std::span<const uint8_t> get_view() const;
     public:
-        static std::optional<input_report> create(std::vector<uint8_t>);
+        static std::expected<sdmk2::input_report,sdmk2::error> create(std::vector<uint8_t>);
 
         input_report(const input_report&)=default;
         input_report& operator=(const input_report&)=default;
@@ -58,7 +95,7 @@ public:
         uint8_t command_id() const;
         std::span<const uint8_t> payload() const;
     };
-    std::optional<sdmk2::input_report> read();
+    std::expected<sdmk2::input_report,sdmk2::error> read();
 
 
     class full_button_state {
@@ -95,9 +132,6 @@ public:
         using up_button_view = std::ranges::filter_view<std::ranges::iota_view<int,int>,up_pred>;
         up_button_view up_buttons() const;
     };
-
-
-
 
 
     //

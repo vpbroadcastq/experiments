@@ -1,6 +1,7 @@
 #include "sdmk2.h"
 #include "utils.h"
 #include <algorithm>
+#include <expected>
 #include <bit>
 #include <cstdint>
 #include <span>
@@ -13,11 +14,18 @@
 #include <vector>
 #include <thread>
 #include <chrono>
+#include <cstring>
+#include <cwchar>
 #include <optional>
 #include <utility>
 #include <limits>
 #include <hidapi/hidapi.h>
 
+
+static std::string get_last_hid_error() {
+    std::wstring_view wsv {hid_error(nullptr), std::wcslen(hid_error(nullptr))};
+    return wstr_to_utf8(wsv);
+};
 
 struct impl {
     hid_device* h {nullptr};
@@ -123,22 +131,42 @@ bool impl::write_image(impl::output_report cmd, uint8_t index, std::span<const u
 }
 
 
+
+//
+// sdmk2::error
+//
+sdmk2::error::error(sdmk2::error::category cat, std::string info) noexcept : cat_(cat), info_(std::move(info)) {
+    //...
+}
+
+std::string_view sdmk2::error::info() const noexcept {
+    return info_;
+}
+
+sdmk2::error::category sdmk2::error::get_category() const noexcept {
+    return cat_;
+}
+
+
 //
 // sdmk2::input_report
 //
 
 // Although create() is called only by sdmk2::read(), it is public, and so has to validate its input
-std::optional<sdmk2::input_report> sdmk2::input_report::create(std::vector<uint8_t> v) {
+std::expected<sdmk2::input_report,sdmk2::error> sdmk2::input_report::create(std::vector<uint8_t> v) {
     if (v.size() < 4) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size,{}));
     }
     uint16_t payload_len = v[2] + ((v[3])<<8);  // uint16 LE
     if (v.size()-4 < payload_len || payload_len+4 > static_cast<int>(impl::max_input_report_sz)) {
-        return {};
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_size,{}));
     }
 
-    if (v[0] != impl::input_report_report_id || v[1] != impl::input_report_command_id) {
-        return {};
+    if (v[0] != impl::input_report_report_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_report_id,{}));
+     }
+     if (v[1] != impl::input_report_command_id) {
+        return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_command_id,{}));
     }
     
     v.resize(payload_len+4);
@@ -150,7 +178,7 @@ std::optional<sdmk2::input_report> sdmk2::input_report::create(std::vector<uint8
 
 
 sdmk2::input_report::input_report(std::vector<uint8_t>&& v) : data(std::move(v)) {
-    // No validation.  Should only be called by create()
+    // No validation.  Should only be called by create().
 }
 
 
@@ -275,9 +303,9 @@ std::span<const uint8_t> sdmk2::full_screen_jpeg::data() const {
 //
 // sdmk2
 //
-std::optional<sdmk2> sdmk2::open() {
+std::expected<sdmk2,sdmk2::error> sdmk2::open() {
     if (hid_init() != 0) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::hid_init_error, get_last_hid_error()));
     }
 
     // newing impl before hid_open to avoid leaking the handle if new throws
@@ -286,15 +314,15 @@ std::optional<sdmk2> sdmk2::open() {
     result.p_ = p;
     p->h = hid_open(impl::vendor_id, impl::product_id, nullptr);
     if (!p->h) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::hid_open_error, get_last_hid_error()));
     }
     return result;
 }
 
 
-std::optional<sdmk2> sdmk2::open(const std::string& path) {
+std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::string& path) {
     if (hid_init() != 0) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::hid_init_error, get_last_hid_error()));
     }
 
     // newing impl before hid_open to avoid leaking the handle if new throws
@@ -303,15 +331,18 @@ std::optional<sdmk2> sdmk2::open(const std::string& path) {
     result.p_ = p;
     p->h = hid_open_path(path.c_str());
     if (!p->h) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::hid_open_error, get_last_hid_error()));
     }
 
-    // /dev/hidrawX paths can change; make sure.  Make sure this is actually an sdmk2
+    // result owns the handle and will hid_close it on eithr of the failure paths below
     p->info = hid_get_device_info(p->h);
-    if (!p->info || p->info->vendor_id != impl::vendor_id
-            || p->info->product_id != impl::product_id) {
-        // result owns the handle and will hid_clode it here
-        return {};
+    if (!p->info) {
+        return std::unexpected(sdmk2::error(error::category::hid_get_info_error, get_last_hid_error()));
+     }
+     // /dev/hidrawX paths can change; make sure.  Make sure this is actually an sdmk2
+     if (p->info->vendor_id != impl::vendor_id || p->info->product_id != impl::product_id) {
+        // result owns the handle and will hid_close it here
+        return std::unexpected(sdmk2::error(error::category::wrong_device_type, get_last_hid_error()));
     }
     return result;
 }
@@ -380,9 +411,9 @@ bool sdmk2::set_blocking_reads() {
 }
 
 
-std::optional<std::string> sdmk2::get_device_path() {
+std::expected<std::string,sdmk2::error> sdmk2::get_device_path() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
     }
 
     impl* p = static_cast<impl*>(p_);
@@ -397,9 +428,9 @@ std::optional<std::string> sdmk2::get_device_path() {
 }
 
 
-std::optional<std::string> sdmk2::get_manufacturer() {
+std::expected<std::string,sdmk2::error> sdmk2::get_manufacturer() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
     }
 
     impl* p = static_cast<impl*>(p_);
@@ -414,9 +445,9 @@ std::optional<std::string> sdmk2::get_manufacturer() {
 }
 
 
-std::optional<std::string> sdmk2::get_product_string() {
+std::expected<std::string,sdmk2::error> sdmk2::get_product_string() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
     }
 
     impl* p = static_cast<impl*>(p_);
@@ -431,9 +462,9 @@ std::optional<std::string> sdmk2::get_product_string() {
 }
 
 
-std::optional<std::string> sdmk2::get_serial_number() {
+std::expected<std::string,sdmk2::error> sdmk2::get_serial_number() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
     }
 
     impl* p = static_cast<impl*>(p_);
@@ -447,9 +478,9 @@ std::optional<std::string> sdmk2::get_serial_number() {
     return wstr_to_utf8(p->info->serial_number);
 }
 
-std::optional<sdmk2::input_report> sdmk2::read() {
+std::expected<sdmk2::input_report,sdmk2::error> sdmk2::read() {
     if (!p_) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::invalid_sdmk2_object, {}));
     }
 
     impl* p = static_cast<impl*>(p_);
@@ -457,7 +488,7 @@ std::optional<sdmk2::input_report> sdmk2::read() {
     data.resize(impl::max_input_report_sz);
     int res = hid_read(p->h, reinterpret_cast<unsigned char*>(data.data()), data.size());
     if (res == -1 || res == 0) {
-        return {};
+        return std::unexpected(sdmk2::error(error::category::hid_read_error, get_last_hid_error()));
     }
     data.resize(res);
     return sdmk2::input_report::create(std::move(data));

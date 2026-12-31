@@ -1,4 +1,5 @@
 #include <hidapi/hidapi.h>
+#include <expected>
 #include <print>
 #include <format>
 #include <vector>
@@ -11,7 +12,7 @@
 
 
 int main(int argc, char* argv[]) {
-    std::optional<sdmk2> sd = sdmk2::open();
+    std::expected<sdmk2,sdmk2::error> sd = sdmk2::open();
     if (!sd) {
         std::println(":(");
         return 1;
@@ -23,22 +24,22 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::optional<std::string> device_path = sd->get_device_path();
+    std::expected<std::string,sdmk2::error> device_path = sd->get_device_path();
     if (device_path) {
         std::println("Device path: {}", *device_path);
     }
 
-    std::optional<std::string> manufacturer = sd->get_manufacturer();
+    std::expected<std::string,sdmk2::error> manufacturer = sd->get_manufacturer();
     if (manufacturer) {
         std::println("Manufacturer String: {}", *manufacturer);
     }
 
-    std::optional<std::string> product_string = sd->get_product_string();
+    std::expected<std::string,sdmk2::error> product_string = sd->get_product_string();
     if (product_string) {
         std::println("Product String: {}", *product_string);
     }
 
-    std::optional<std::string> serial_number = sd->get_serial_number();
+    std::expected<std::string,sdmk2::error> serial_number = sd->get_serial_number();
     if (serial_number) {
         std::println("Serial Number String: {}", *serial_number);
     }
@@ -138,7 +139,7 @@ int main(int argc, char* argv[]) {
                 break;
             }
 
-            std::optional<sdmk2::input_report> report = sd->read();
+            std::expected<sdmk2::input_report,sdmk2::error> report = sd->read();
             if (!report) {
                 continue;
             }

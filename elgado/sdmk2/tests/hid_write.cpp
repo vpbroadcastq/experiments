@@ -24,7 +24,7 @@ TEST(HidWrite, SetBackgroundSendsOnePaddedReport) {
         return static_cast<int>(length);
     };
 
-    std::optional<sdmk2> sd = sdmk2::open();
+    std::expected<sdmk2,sdmk2::error> sd = sdmk2::open();
     ASSERT_TRUE(sd);
     // Only the transport is under test, so use a short payload.
     std::array<uint8_t,3> payload {0x11, 0x22, 0x33};
