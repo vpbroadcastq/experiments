@@ -47,7 +47,9 @@ public:
             invalid_image_h,
             invalid_jpeg_data,
 
-            no_data, // A nonblocking read had no pending input.
+            // A nonblocking read had no pending input.  This isn't really an error (TODO)
+            no_data,
+            
             missing_device_info,
             invalid_button_state,
             invalid_key_index,
@@ -72,7 +74,8 @@ public:
 
 
     static std::expected<sdmk2,sdmk2::error> open();
-    static std::expected<sdmk2,sdmk2::error> open(const std::string& path);
+    // TODO:  On Windows, this is a device interface path and std::filesystem is probably not appropriate
+    static std::expected<sdmk2,sdmk2::error> open(const std::filesystem::path& path);
 
     sdmk2(sdmk2&&);
     sdmk2& operator=(sdmk2&&);
@@ -108,7 +111,8 @@ public:
         uint8_t command_id() const;
         std::span<const uint8_t> payload() const;
     };
-    // A nonblocking read with no pending report returns error::category::no_data.
+
+    // A nonblocking read with no pending report returns error::category::no_data.  This isn't really an error.
     std::expected<sdmk2::input_report,sdmk2::error> read();
 
 

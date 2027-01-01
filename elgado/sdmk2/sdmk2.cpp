@@ -352,7 +352,7 @@ std::expected<sdmk2,sdmk2::error> sdmk2::open() {
 }
 
 
-std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::string& path) {
+std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::filesystem::path& path) {
     if (hid_init() != 0) {
         return hid_failure(sdmk2::error::category::hid_init_error, nullptr);
     }
@@ -361,7 +361,7 @@ std::expected<sdmk2,sdmk2::error> sdmk2::open(const std::string& path) {
     sdmk2 result{};
     impl* p = new impl {};
     result.p_ = p;
-    p->h = hid_open_path(path.c_str());
+    p->h = hid_open_path(path.string().c_str());
     if (!p->h) {
         return hid_failure(sdmk2::error::category::hid_open_error, nullptr);
     }
