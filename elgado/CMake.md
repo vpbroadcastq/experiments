@@ -98,7 +98,7 @@ device before the mock. Calls without an active mock or a configured
 callback print the function name and abort the process.
 
 The mock is single-threaded. Create one instance per test.
-See the [hid_write test](sdmk2/tests/hid_write.cpp) for an example.
+See the [set_background tests](sdmk2/tests/set_background.cpp) for an example.
 
 ## Building with and without tests
 

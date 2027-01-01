@@ -2,7 +2,7 @@
 include(GoogleTest)
 add_subdirectory(fakehidapi)
 
-add_executable(tests main.cpp wstr_to_utf8.cpp hid_write.cpp utils.cpp)
+add_executable(tests main.cpp wstr_to_utf8.cpp set_background.cpp utils.cpp)
 
 find_package(GTest REQUIRED)
 target_link_libraries(tests PRIVATE GTest::gtest sdmk2 fakehidapi)
