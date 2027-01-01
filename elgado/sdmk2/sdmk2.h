@@ -223,7 +223,7 @@ public:
 
     std::expected<void,sdmk2::error> set_full_screen_image(const full_screen_jpeg& image); // 480 x 272
     std::expected<void,sdmk2::error> set_key_image(int k, const button_jpeg& image); // 72 x 72
-    std::expected<void,sdmk2::error> set_background(int index, std::span<uint8_t> image);
+    std::expected<void,sdmk2::error> set_background(int index, const full_screen_jpeg& image);
 
 
 private:

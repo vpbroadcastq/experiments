@@ -798,7 +798,7 @@ std::expected<void,sdmk2::error> sdmk2::set_key_image(int k, const button_jpeg& 
 }
 
 
-std::expected<void,sdmk2::error> sdmk2::set_background(int index, std::span<uint8_t> image) {
+std::expected<void,sdmk2::error> sdmk2::set_background(int index, const full_screen_jpeg& image) {
     if (!p_) {
         return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_sdmk2_object));
     }
@@ -806,7 +806,7 @@ std::expected<void,sdmk2::error> sdmk2::set_background(int index, std::span<uint
         return std::unexpected(sdmk2::error(sdmk2::error::category::invalid_background_index));
     }
     impl* p = static_cast<impl*>(p_);
-    return p->write_image(impl::output_report::update_background, static_cast<uint8_t>(index), image);
+    return p->write_image(impl::output_report::update_background, static_cast<uint8_t>(index), image.data());
 }
 
 
