@@ -10,7 +10,7 @@ add_executable(tests
     read.cpp
     getter_feature_reports.cpp
     setter_feature_reports.cpp
-    set_background.cpp
+    output_reports.cpp
     utils.cpp
 )
 
