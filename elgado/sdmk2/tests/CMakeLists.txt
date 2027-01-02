@@ -9,6 +9,7 @@ add_executable(tests
     device_strings.cpp
     read.cpp
     getter_feature_reports.cpp
+    setter_feature_reports.cpp
     set_background.cpp
     utils.cpp
 )
