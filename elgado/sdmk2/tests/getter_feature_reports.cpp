@@ -18,7 +18,8 @@ protected:
     hid_device device {};
     fakehidapi::mock mock;
 
-    // The first two bytes are the report ID and the declared payload length.
+    // Byte 0 is the report ID. Byte 1 is the payload length except for unit info,
+    // where the first data field immediately follows the report ID.
     std::array<uint8_t,32> report {};  // The data that hid_get_feature_report is going to return
     int num_bytes_returned {32};
     bool fail_transfer {};
@@ -163,8 +164,49 @@ TEST_F(GetterFeatureReports, RejectsIncorrectSleepDurationLength) {
 
 
 //
+// Device information. Report 0x08 starts with the key layout, followed by
+// four little-endian dimensions and five single-byte image and demo fields.
+//
+TEST_F(GetterFeatureReports, DecodesDeviceInfo) {
+    report = {
+        0x08, 3, 5,              // Report ID, rows, columns
+        0x48, 0, 0x48, 0,        // 72 x 72 buttons
+        0xE0, 0x01, 0x10, 0x01,  // 480 x 272 LCD
+        24, 1,                   // Bits per pixel and color scheme
+        15, 2, 9                 // Button images, LCD images and demo frames
+    };
+    std::expected<sdmk2::info,sdmk2::error> result = sd->get_device_info();
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->nrows, 3);
+    EXPECT_EQ(result->ncols, 5);
+    EXPECT_EQ(result->button_w, 72);
+    EXPECT_EQ(result->button_h, 72);
+    EXPECT_EQ(result->lcd_w, 480);
+    EXPECT_EQ(result->lcd_h, 272);
+    EXPECT_EQ(result->image_bpp, 24);
+    EXPECT_EQ(result->image_color_scheme, 1);
+    EXPECT_EQ(result->num_button_imgs, 15);
+    EXPECT_EQ(result->num_lcd_imgs, 2);
+    EXPECT_EQ(result->num_frames_demo, 9);
+}
+
+
+TEST_F(GetterFeatureReports, DecodesEachDeviceDimensionIndependently) {
+    // Distinct high and low bytes expose swapped dimensions and truncated values
+    // that the equal width and height of a real MK.2 button would hide.
+    report = {0x08, 3, 5, 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE};
+    std::expected<sdmk2::info,sdmk2::error> result = sd->get_device_info();
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->button_w, 0x1234);
+    EXPECT_EQ(result->button_h, 0x5678);
+    EXPECT_EQ(result->lcd_w, 0x9ABC);
+    EXPECT_EQ(result->lcd_h, 0xDEF0);
+}
+
+
+//
 // Shared failures. Each getter must distinguish a moved-from device, a failed
-// HID transfer and an incomplete transfer with an otherwise valid payload length.
+// HID transfer and an incomplete transfer.
 //
 template<typename T>
 void expect_error(const std::expected<T,sdmk2::error>& result, sdmk2::error::category category,
@@ -186,6 +228,7 @@ TEST_F(GetterFeatureReports, RejectsMovedFromDevice) {
     expect_error(sd->get_firmware_ver_ap1(), sdmk2::error::category::invalid_sdmk2_object);
     expect_error(sd->get_serial_num(), sdmk2::error::category::invalid_sdmk2_object);
     expect_error(sd->get_sleep_mode_duration(), sdmk2::error::category::invalid_sdmk2_object);
+    expect_error(sd->get_device_info(), sdmk2::error::category::invalid_sdmk2_object);
 }
 
 
@@ -201,6 +244,8 @@ TEST_F(GetterFeatureReports, ReturnsDeviceDiagnosticWhenTransferFails) {
     expect_error(sd->get_serial_num(), sdmk2::error::category::hid_get_feature_report_error);
     report[0] = 0x0A;
     expect_error(sd->get_sleep_mode_duration(), sdmk2::error::category::hid_get_feature_report_error);
+    report[0] = 0x08;
+    expect_error(sd->get_device_info(), sdmk2::error::category::hid_get_feature_report_error);
 }
 
 
@@ -219,6 +264,8 @@ TEST_F(GetterFeatureReports, RejectsEmptyAndShortTransfers) {
         expect_error(sd->get_serial_num(), sdmk2::error::category::invalid_report_size);
         report = {0x0A, 4};
         expect_error(sd->get_sleep_mode_duration(), sdmk2::error::category::invalid_report_size);
+        report = {0x08, 3, 5, 0x48, 0, 0x48, 0, 0xE0, 0x01, 0x10, 0x01, 24, 1, 15, 2, 9};
+        expect_error(sd->get_device_info(), sdmk2::error::category::invalid_report_size);
     }
 }
 
